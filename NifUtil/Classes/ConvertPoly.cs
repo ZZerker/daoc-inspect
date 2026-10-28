@@ -160,7 +160,7 @@ namespace NifUtil.Classes
                 var transformationMatrix = this.ComputeWorldMatrix(shape);
                 var textures = this.ApplyTextureResolver(shape, this.GetTextures(shape));
                 var first = this.Polys.Count;
-                this.ComputePolys(geometry.Triangles, geometry, transformationMatrix, textures, this.GetVertexColors(shape, geometry), this.GetMaterialColor(shape));
+                this.ComputePolys(geometry.Triangles, geometry, transformationMatrix, textures, this.GetVertexColors(shape, geometry), this.GetMaterialColor(shape), GetEmissiveColor(shape));
                 this.MarkWaterProxy(shape, first);
                 this.MarkAdditive(shape, first);
             }
@@ -210,7 +210,7 @@ namespace NifUtil.Classes
                 var transformationMatrix = this.ComputeWorldMatrix(strips);
                 var textures = this.ApplyTextureResolver(strips, this.GetTextures(strips));
                 var first = this.Polys.Count;
-                this.ComputePolys(triangles.ToArray(), geometry, transformationMatrix, textures, this.GetVertexColors(strips, geometry), this.GetMaterialColor(strips));
+                this.ComputePolys(triangles.ToArray(), geometry, transformationMatrix, textures, this.GetVertexColors(strips, geometry), this.GetMaterialColor(strips), GetEmissiveColor(strips));
                 this.MarkWaterProxy(strips, first);
                 this.MarkAdditive(strips, first);
             }
@@ -456,6 +456,25 @@ namespace NifUtil.Classes
             return -1;
         }
 
+        /// <summary>
+        /// Emissive material color as 0xRRGGBB, -1 if the mesh has no material. Dungeons with [dungeonfix]
+        /// catacombs_material_emittance light their models with it.
+        /// </summary>
+        private static int GetEmissiveColor(NiAVObject node)
+        {
+            for (var current = node; current != null; current = current.Parent)
+            {
+                foreach (var property in current.Properties)
+                {
+                    if (property.IsValid() && property.Object is NiMaterialProperty material)
+                    {
+                        return (ToByte(material.EmissiveColor.Red) << 16) | (ToByte(material.EmissiveColor.Green) << 8) | ToByte(material.EmissiveColor.Blue);
+                    }
+                }
+            }
+            return -1;
+        }
+
         private static int ToByte(float value)
         {
             return (int)Math.Round(Math.Clamp(value, 0f, 1f) * 255);
@@ -472,7 +491,7 @@ namespace NifUtil.Classes
             return uvSet.Length == geometry.Vertices.Length ? uvSet : null;
         }
 
-        private void ComputePolys(Triangle[] trianlges, NiGeometryData geometry, Matrix4x4 transformation, TextureLayers textures, Color4[] vertexColors, int materialColor)
+        private void ComputePolys(Triangle[] trianlges, NiGeometryData geometry, Matrix4x4 transformation, TextureLayers textures, Color4[] vertexColors, int materialColor, int emissiveColor)
         {
             var texture = textures.Texture1?.Name;
             var uvSet = GetUvSet(geometry, textures.Texture1);
@@ -503,7 +522,8 @@ namespace NifUtil.Classes
                                DarkTexture = darkTexture,
                                DarkUvs = darkUvSet == null ? null : new[] { darkUvSet[triangle.X], darkUvSet[triangle.Y], darkUvSet[triangle.Z] },
                                VertexColors = vertexColors == null ? null : new[] { vertexColors[triangle.X], vertexColors[triangle.Y], vertexColors[triangle.Z] }.SelectMany(c => new[] { c.Red, c.Green, c.Blue }).ToArray(),
-                               MaterialColor = materialColor
+                               MaterialColor = materialColor,
+                               EmissiveColor = emissiveColor
                            };
                 this.Polys.Add(poly);
             }
@@ -535,7 +555,7 @@ namespace NifUtil.Classes
                 {
                     var textures = this.Polys.SelectMany(p => new[] { p.Texture, p.Texture2, p.DarkTexture }).Where(t => t != null).Distinct().ToList();
 
-                    writer.Write(NifParser.POLY_FORMAT_MAGIC_V8);
+                    writer.Write(NifParser.POLY_FORMAT_MAGIC_V9);
                     writer.Write(textures.Count);
                     foreach (var texture in textures)
                     {
@@ -606,6 +626,7 @@ namespace NifUtil.Classes
                         }
                         writer.Write(poly.IsWater);
                         writer.Write(poly.IsAdditive);
+                        writer.Write(poly.EmissiveColor);
                     }
                 }
             }

@@ -163,6 +163,11 @@ namespace NifUtil
         public const int POLY_FORMAT_MAGIC_V8 = 0x38594C50;
 
         /// <summary>
+        /// "PLY9": PLY8 plus the emissive color
+        /// </summary>
+        public const int POLY_FORMAT_MAGIC_V9 = 0x39594C50;
+
+        /// <summary>
         /// "PLY2": texture names without texture coordinates
         /// </summary>
         private const int POLY_FORMAT_MAGIC_V2 = 0x32594C50;
@@ -198,7 +203,8 @@ namespace NifUtil
             using (var reader = new BinaryReader(polyFileReader.BaseStream))
             {
                 var magic = reader.BaseStream.Length >= 4 ? reader.ReadInt32() : 0;
-                var additive = magic == POLY_FORMAT_MAGIC_V8;
+                var emissive = magic == POLY_FORMAT_MAGIC_V9;
+                var additive = emissive || magic == POLY_FORMAT_MAGIC_V8;
                 var flagged = additive || magic == POLY_FORMAT_MAGIC_V7;
                 var dark = flagged || magic == POLY_FORMAT_MAGIC_V6;
                 var colored = dark || magic == POLY_FORMAT_MAGIC_V5;
@@ -258,11 +264,12 @@ namespace NifUtil
                         }
                         var isWater = flagged && reader.ReadBoolean();
                         var isAdditive = additive && reader.ReadBoolean();
+                        var emissiveColor = emissive ? reader.ReadInt32() : -1;
 
                         polys.Add(new Polygon(p1, p2, p3, textureIndex >= 0 ? textures[textureIndex] : null, uvs)
                                   {
                                       Texture2 = texture2Index >= 0 ? textures[texture2Index] : null, Uvs2 = uvs2, TextureBlend = textureBlend, VertexColors = vertexColors, MaterialColor = materialColor,
-                                      DarkTexture = darkIndex >= 0 ? textures[darkIndex] : null, DarkUvs = darkUvs, IsWater = isWater, IsAdditive = isAdditive
+                                      DarkTexture = darkIndex >= 0 ? textures[darkIndex] : null, DarkUvs = darkUvs, IsWater = isWater, IsAdditive = isAdditive, EmissiveColor = emissiveColor
                                   });
                     }
                     return polys.ToArray();

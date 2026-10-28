@@ -65,6 +65,11 @@ namespace NifUtil.Objects
         public int MaterialColor { get; set; }
 
         /// <summary>
+        /// Emissive material color as 0xRRGGBB, -1 if the mesh has no material
+        /// </summary>
+        public int EmissiveColor { get; set; }
+
+        /// <summary>
         /// Water surface placeholder, only drawn where the model has a floor below it
         /// </summary>
         public bool IsWater { get; set; }
@@ -88,6 +93,7 @@ namespace NifUtil.Objects
             this.DarkTexture = null;
             this.DarkUvs = null;
             this.MaterialColor = -1;
+            this.EmissiveColor = -1;
         }
     }
 }
