@@ -47,6 +47,11 @@ namespace NifUtil
         /// </summary>
         public Func<string, string, string> ResolveTexture { get; set; }
 
+        /// <summary>
+        /// Stores a texture embedded in the NIF (its id and DDS bytes) and returns the name it is found by; without it such meshes stay untextured
+        /// </summary>
+        public Func<uint, byte[], string> StoreTexture { get; set; }
+
         public NifParser()
         {
             // Language settings
@@ -116,7 +121,7 @@ namespace NifUtil
                     break;
                 case ConvertType.PolyText:
                 case ConvertType.Poly:
-                    var conv = new ConvertPoly(this.nifFile) { ResolveTexture = this.ResolveTexture };
+                    var conv = new ConvertPoly(this.nifFile) { ResolveTexture = this.ResolveTexture, StoreTexture = this.StoreTexture };
                     if (this.IsNodeDrawable != null)
                     {
                         conv.IsNodeDrawable += delegate (NiAVObject node)

@@ -44,6 +44,9 @@ namespace NifUtil.Classes
 
 	    internal Func<string, string, string> ResolveTexture { get; set; }
 
+        // Stores a texture embedded in the NIF (its id and DDS bytes) and returns the name to look it up by
+        internal Func<uint, byte[], string> StoreTexture { get; set; }
+
         public ConvertPoly(NiFile niFile)
             :base(niFile)
         {
@@ -264,13 +267,24 @@ namespace NifUtil.Classes
 
         private BaseTexture GetTexture(TexDesc description)
         {
-            if (description?.Source != null
-                && this.File.ObjectsByRef.TryGetValue(description.Source.RefId, out var source)
-                && source is NiSourceTexture sourceTexture && sourceTexture.FileName != null)
+            if (description?.Source == null
+                || !this.File.ObjectsByRef.TryGetValue(description.Source.RefId, out var source)
+                || source is not NiSourceTexture sourceTexture)
+            {
+                return null;
+            }
+            if (sourceTexture.FileName != null)
             {
                 return new BaseTexture(sourceTexture.FileName.ToString(), (int)description.UVSetIndex);
             }
-            return null;
+            if (this.StoreTexture == null || sourceTexture.InternalTexture == null || !sourceTexture.InternalTexture.IsValid())
+            {
+                return null;
+            }
+
+            var dds = EmbeddedTexture.ToDds(sourceTexture.InternalTexture.Object);
+            var name = dds == null ? null : this.StoreTexture(description.Source.RefId, dds);
+            return name == null ? null : new BaseTexture(name, (int)description.UVSetIndex);
         }
 
         // Some dungeons (Darkness Falls, Veil Island) keep their dark map in the detail slot, named "_dm_..."
