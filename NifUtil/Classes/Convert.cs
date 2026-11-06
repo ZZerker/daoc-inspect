@@ -57,7 +57,7 @@ namespace NifUtil.Classes
         }
 
         // Collision, picking and LOD helpers, not drawn
-        private static readonly string[] IgnoreNodeNames = { "collidee", "pickee", "footprints", "bounding", "climb", "!lod_cullme", "!visible_damaged", "shadowcaster", "far" };
+        private static readonly string[] IgnoreNodeNames = { "collidee", "pickee", "footprints", "bounding", "climb", "sclimb","!lod_cullme", "!visible_damaged", "shadowcaster", "far" };
 
         public event IsNodeDrawableEventHandler IsNodeDrawable;
 
