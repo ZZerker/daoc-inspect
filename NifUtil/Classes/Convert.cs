@@ -56,41 +56,40 @@ namespace NifUtil.Classes
             set => this.export = value;
         }
 
-        private List<string> IgnoreNodeNames { get; set; } = new List<string>();
+        // Collision, picking and LOD helpers, not drawn
+        private static readonly string[] IgnoreNodeNames = { "collidee", "pickee", "footprints", "bounding", "climb", "!lod_cullme", "!visible_damaged", "shadowcaster", "far" };
 
         public event IsNodeDrawableEventHandler IsNodeDrawable;
 
         protected Convert(NiFile niFile)
         {
             this.File = niFile;
-
-            this.IgnoreNodeNames.AddRange(new List<string> {
-		                                                           "collidee",
-		                                                           "pickee",
-		                                                           "footprints",
-		                                                           "bounding",
-		                                                           "climb",
-		                                                           "!lod_cullme",
-		                                                           "!visible_damaged",
-		                                                           "shadowcaster",
-		                                                           "far"
-                                                           });
-
         }
 
         internal bool IsValidNode(NiAVObject node)
         {
-            // Invisible Flag
-            if ((node.Flags & 1) == 1) return false;
-
-            // Ignore some node names
-            if(this.IgnoreNodeNames.Any(ignoreName => node.Name.Value.ToLower().StartsWith(ignoreName.ToLower())))
+            if (GetSkipReason(node) != null)
             {
-	            return false;
+                return false;
             }
 
             // Additional Callback
             return this.IsNodeDrawable == null||this.IsNodeDrawable(node);
+        }
+
+        /// <summary>
+        /// Why the converter leaves a node and its children out, null if it is drawn
+        /// </summary>
+        internal static string GetSkipReason(NiAVObject node)
+        {
+            if ((node.Flags & 1) == 1)
+            {
+                return "hidden flag";
+            }
+
+            var name = node.Name.Value.ToLower();
+            var prefix = IgnoreNodeNames.FirstOrDefault(name.StartsWith);
+            return prefix == null ? null : $"name starts with \"{prefix}\"";
         }
 
         internal Matrix4x4 ComputeWorldMatrix(NiAVObject obj)

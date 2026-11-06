@@ -83,7 +83,7 @@ namespace NifUtil.Classes
             }
         }
 
-        private static bool IsWaterProxyName(string name)
+        internal static bool IsWaterProxyName(string name)
         {
             return name != null && name.Replace(" ", "").Contains("waterproxy", StringComparison.OrdinalIgnoreCase);
         }
@@ -219,11 +219,11 @@ namespace NifUtil.Classes
             }
         }
 
-        private sealed record BaseTexture(string Name, int UvSetIndex);
+        internal sealed record BaseTexture(string Name, int UvSetIndex);
 
-        private sealed record TextureLayers(BaseTexture Texture1, BaseTexture Texture2, BaseTexture Dark = null);
+        internal sealed record TextureLayers(BaseTexture Texture1, BaseTexture Texture2, BaseTexture Dark = null);
 
-        private TextureLayers GetTextures(NiAVObject node)
+        internal TextureLayers GetTextures(NiAVObject node)
         {
             for (var current = node; current != null; current = current.Parent)
             {
@@ -303,7 +303,7 @@ namespace NifUtil.Classes
             return textures with { Texture1 = textures.Texture1 with { Name = name } };
         }
 
-        private static string GetMaterialName(NiAVObject node)
+        internal static string GetMaterialName(NiAVObject node)
         {
             for (var current = node; current != null; current = current.Parent)
             {
@@ -323,7 +323,7 @@ namespace NifUtil.Classes
             return this.GetTexture(maps.FirstOrDefault(m => m?.MapID == mapId)?.Map);
         }
 
-        private static bool TryGetIndex(NiAVObject node, string name, out uint value)
+        internal static bool TryGetIndex(NiAVObject node, string name, out uint value)
         {
             foreach (var reference in node.ExtraData)
             {
@@ -374,7 +374,7 @@ namespace NifUtil.Classes
             return (int)Math.Round((channel & 0xFF) * Math.Clamp(factor, 0f, 1f));
         }
 
-        private static float GetMaterialAlpha(NiAVObject node)
+        internal static float GetMaterialAlpha(NiAVObject node)
         {
             for (var current = node; current != null; current = current.Parent)
             {
@@ -392,7 +392,7 @@ namespace NifUtil.Classes
         /// <summary>
         /// NiAlphaProperty flags: bit 0 blending on, bits 5 to 8 the destination factor, 0 is ONE.
         /// </summary>
-        private static bool IsAdditive(NiAVObject node)
+        internal static bool IsAdditive(NiAVObject node)
         {
             for (var current = node; current != null; current = current.Parent)
             {
@@ -441,15 +441,19 @@ namespace NifUtil.Classes
             {
                 return colors;
             }
+            return AnalyzeLighting(colors).Dropped ? null : colors;
+        }
 
+        /// <summary>
+        /// The most common vertex color, its share of the vertices and whether GetLighting drops the colors
+        /// </summary>
+        internal static (Color4 Dominant, double Share, bool Dropped) AnalyzeLighting(Color4[] colors)
+        {
             var dominant = colors.GroupBy(c => (MathF.Round(c.Red, 2), MathF.Round(c.Green, 2), MathF.Round(c.Blue, 2))).OrderByDescending(g => g.Count()).First();
             var share = dominant.Count() / (double)colors.Length;
             var baseValue = Math.Max(dominant.Key.Item1, Math.Max(dominant.Key.Item2, dominant.Key.Item3));
-            if (share >= FLAT_SHARE || (share >= BASE_SHARE && baseValue <= MAX_BASE))
-            {
-                return null;
-            }
-            return colors;
+            var dropped = share >= FLAT_SHARE || (share >= BASE_SHARE && baseValue <= MAX_BASE);
+            return (dominant.First(), share, dropped);
         }
 
         /// <summary>
@@ -474,7 +478,7 @@ namespace NifUtil.Classes
         /// Emissive material color as 0xRRGGBB, -1 if the mesh has no material. Dungeons with [dungeonfix]
         /// catacombs_material_emittance light their models with it.
         /// </summary>
-        private static int GetEmissiveColor(NiAVObject node)
+        internal static int GetEmissiveColor(NiAVObject node)
         {
             for (var current = node; current != null; current = current.Parent)
             {

@@ -1,0 +1,454 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using System.Text.RegularExpressions;
+using Mpk;
+using Niflib;
+using NifUtil;
+using NifUtil.Classes;
+
+namespace DaocInspect
+{
+    /// <summary>
+    /// Dumps a NIF the way the renderer sees it: nodes it skips, textures it draws, vertex colors it keeps or drops
+    /// </summary>
+    internal static class NifCommand
+    {
+        private static readonly string[] IndexNames = { "Texture1Index", "Texture2Index", "DarkIndex", "DetailIndex" };
+
+        public sealed record TextureSlot(string Slot, string Texture, uint UvSet);
+
+        public sealed record SourceTexture(uint Ref, string File, string Embedded);
+
+        public sealed record MaterialInfo(string Name, string Ambient, string Diffuse, string Specular, string Emissive, float Glossiness, float Alpha);
+
+        public sealed record AlphaInfo(string Flags, bool Blend, int Source, int Destination, bool Test, int Threshold, bool Additive);
+
+        public sealed record VertexColorInfo(int Count, uint? VertexMode, uint? LightingMode, string Dominant, double DominantShare, bool Dropped, bool Drawn);
+
+        public sealed record MeshInfo(int Vertices, int Triangles, string Min, string Max, string Texture1, string Texture2, string DarkMap, List<TextureSlot> Slots,
+                                      Dictionary<string, uint> Indexes, MaterialInfo Material, AlphaInfo Alpha, VertexColorInfo VertexColors, bool WaterProxy, bool Additive);
+
+        public sealed record NodeInfo(int Depth, string Type, string Name, string Flags, string Skip, List<string> Extra, MeshInfo Mesh);
+
+        public sealed record Report(string Archive, string Entry, string Header, string ProxyOf, List<string> Copies, Dictionary<string, int> Blocks,
+                                    List<SourceTexture> Textures, List<NodeInfo> Nodes, List<string> Extracted);
+
+        public static int Run(Options options)
+        {
+            var target = options.Positional(1, "archive, .nif file or model name");
+            var zoneId = options.Get("zone") == null ? null : Client.ZoneId(options.Get("zone"));
+            var (path, model, proxyOf, copies) = Locate(target, zoneId, options);
+
+            byte[] bytes;
+            string entryName;
+            if (Path.GetExtension(path).Equals(".nif", StringComparison.OrdinalIgnoreCase))
+            {
+                bytes = File.ReadAllBytes(path);
+                entryName = Path.GetFileName(path);
+            }
+            else
+            {
+                using var archive = MpkArchive.Open(path);
+                var entry = PickEntry(archive, model, options.Positional(2))
+                            ?? throw new FileNotFoundException($"No NIF entry in {path}: {string.Join(", ", archive.Entries.Select(e => e.Name))}");
+                bytes = archive.ReadBytes(entry);
+                entryName = entry.Name;
+            }
+
+            NiFile nif;
+            try
+            {
+                nif = new NiFile(new BinaryReader(new MemoryStream(bytes)));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                throw new InvalidDataException($"Niflib cannot read {entryName} ({HeaderLine(bytes)}): {ex.Message}");
+            }
+
+            var report = Build(nif, path, entryName, HeaderLine(bytes), proxyOf, copies, options.Get("extract-textures"), Path.GetFileNameWithoutExtension(entryName));
+            if (options.Json)
+            {
+                Output.Json(report);
+            }
+            else
+            {
+                Print(report);
+            }
+            return 0;
+        }
+
+        /// <summary>
+        /// A file path (as given or in the game folder), else a model name looked up like the renderer does
+        /// </summary>
+        private static (string Path, string Model, string ProxyOf, List<string> Copies) Locate(string target, string zoneId, Options options)
+        {
+            if (File.Exists(target) || (!Path.IsPathRooted(target) && Path.GetExtension(target).ToLowerInvariant() is ".npk" or ".mpk" && File.Exists(Path.Combine(Client.Resolve(options), target))))
+            {
+                var path = Client.ResolveFile(target, options);
+                return (path, Path.GetFileNameWithoutExtension(path), null, null);
+            }
+
+            var game = Client.Resolve(options);
+            var model = Path.GetFileNameWithoutExtension(target);
+            string zoneDirectory = null;
+            string proxyOf = null;
+            if (zoneId != null)
+            {
+                zoneDirectory = ClientLayout.FindZoneDirectory(game, zoneId) ?? throw new UsageException($"Zone {zoneId} not found in {game}");
+                var proxy = ReadProxy(Path.Combine(zoneDirectory, $"dat{zoneId}.mpk"), model);
+                if (proxy != null)
+                {
+                    proxyOf = model;
+                    model = Path.GetFileNameWithoutExtension(proxy);
+                }
+            }
+
+            var folders = ClientLayout.NifFolders(game, zoneDirectory);
+            var copies = folders.Select(folder => Path.Combine(folder, model + ".npk")).Where(File.Exists).ToList();
+            if (copies.Count == 0)
+            {
+                throw new FileNotFoundException($"{model}.npk not found in: {string.Join("; ", folders)}{(zoneId == null ? " (zone models need --zone)" : "")}");
+            }
+
+            // Same choice as FixturesLoader.FindNifArchive: zone 002 ships NIF 3.03 copies Niflib cannot read
+            var chosen = copies.Count == 1 ? copies[0] : copies.FirstOrDefault(copy => IsReadable(copy, model)) ?? copies[0];
+            return (chosen, model, proxyOf, copies.Count > 1 ? copies : null);
+        }
+
+        private static MpkEntry PickEntry(MpkArchive archive, string model, string entryName)
+        {
+            if (entryName != null)
+            {
+                return archive.Find(entryName) ?? throw new FileNotFoundException($"{entryName} not in {archive.Name}");
+            }
+            return archive.Find(model + ".nif") ?? archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".nif", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool IsReadable(string archivePath, string model)
+        {
+            using var archive = MpkArchive.Open(archivePath);
+            var entry = PickEntry(archive, model, null);
+            var match = entry == null ? Match.Empty : Regex.Match(HeaderLine(archive.ReadBytes(entry)), @"Version (\d+)\.");
+            return match.Success && int.Parse(match.Groups[1].Value) >= 4;
+        }
+
+        private static string HeaderLine(byte[] bytes)
+        {
+            var length = Array.IndexOf(bytes, (byte)'\n', 0, Math.Min(bytes.Length, 80));
+            return Encoding.ASCII.GetString(bytes, 0, length < 0 ? Math.Min(bytes.Length, 40) : length).Trim();
+        }
+
+        /// <summary>
+        /// NIFPROXY.csv in the dat archive: original, replacement, flag
+        /// </summary>
+        private static string ReadProxy(string datArchive, string model)
+        {
+            using var archive = MpkArchive.Open(datArchive);
+            if (!archive.Contains("NIFPROXY.csv"))
+            {
+                return null;
+            }
+            foreach (var line in Encoding.Latin1.GetString(archive.ReadBytes("NIFPROXY.csv")).Split('\n'))
+            {
+                var fields = line.Split(',').Select(f => f.Trim()).ToArray();
+                if (fields.Length >= 2 && fields[1].Length > 0 && Path.GetFileNameWithoutExtension(fields[0]).Equals(model, StringComparison.OrdinalIgnoreCase))
+                {
+                    return fields[1];
+                }
+            }
+            return null;
+        }
+
+        private static Report Build(NiFile nif, string path, string entryName, string header, string proxyOf, List<string> copies, string extractFolder, string model)
+        {
+            var converter = new ConvertPoly(nif) { StoreTexture = (id, dds) => $"embedded #{id}" };
+            var nodes = new List<NodeInfo>();
+            Walk(nif.FindRoot(), 0, false, converter, nodes);
+
+            var textures = nif.ObjectsByRef.OrderBy(pair => pair.Key).Where(pair => pair.Value is NiSourceTexture)
+                .Select(pair => Describe(pair.Key, (NiSourceTexture)pair.Value)).ToList();
+            var blocks = nif.ObjectsByRef.Values.GroupBy(o => o.GetType().Name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count());
+            var extracted = extractFolder == null ? null : Extract(nif, extractFolder, model);
+            return new Report(path, entryName, header, proxyOf, copies, blocks, textures, nodes, extracted);
+        }
+
+        private static void Walk(NiAVObject node, int depth, bool parentSkipped, ConvertPoly converter, List<NodeInfo> nodes)
+        {
+            var skip = NifUtil.Classes.Convert.GetSkipReason(node) ?? (parentSkipped ? "parent skipped" : null);
+            var mesh = node is NiGeometry geometry && geometry.Data.IsValid() ? DescribeMesh(geometry, geometry.Data.Object, converter) : null;
+            nodes.Add(new NodeInfo(depth, node.GetType().Name, node.Name?.Value ?? "", "0x" + node.Flags.ToString("X4"), skip, DescribeExtra(node), mesh));
+
+            if (node is NiNode parent)
+            {
+                foreach (var child in parent.Children.Where(c => c.IsValid()))
+                {
+                    Walk(child.Object, depth + 1, skip != null, converter, nodes);
+                }
+            }
+        }
+
+        private static List<string> DescribeExtra(NiAVObject node)
+        {
+            var extra = node.ExtraData.Where(e => e.IsValid()).Select(e => e.Object switch
+            {
+                NiIntegerExtraData integer => $"{integer.Name?.Value}={integer.Data}",
+                NiStringExtraData text => $"{text.Name?.Value}=\"{text.StringData?.Value}\"",
+                _ => $"{e.Object.GetType().Name} {e.Object.Name?.Value}"
+            }).ToList();
+            return extra.Count == 0 ? null : extra;
+        }
+
+        private static MeshInfo DescribeMesh(NiGeometry node, NiGeometryData data, ConvertPoly converter)
+        {
+            var vertices = data.Vertices ?? Array.Empty<Vector3>();
+            string min = null, max = null;
+            if (vertices.Length > 0)
+            {
+                var world = converter.ComputeWorldMatrix(node);
+                var points = vertices.Select(v => NumericsTransform.TransformCoordinate(v, world)).ToList();
+                min = Point(points.Aggregate(Vector3.Min));
+                max = Point(points.Aggregate(Vector3.Max));
+            }
+
+            var drawn = converter.GetTextures(node);
+            var texturing = FindProperty<NiTexturingProperty>(node);
+            var indexes = new Dictionary<string, uint>();
+            foreach (var name in IndexNames)
+            {
+                if (ConvertPoly.TryGetIndex(node, name, out var value))
+                {
+                    indexes[name] = value;
+                }
+            }
+
+            return new MeshInfo(vertices.Length, (data as NiTriBasedGeomData)?.NumTriangles ?? 0, min, max, drawn.Texture1?.Name, drawn.Texture2?.Name, drawn.Dark?.Name,
+                                texturing == null ? null : DescribeSlots(texturing), indexes.Count == 0 ? null : indexes, DescribeMaterial(node), DescribeAlpha(node),
+                                DescribeVertexColors(node, data), IsWaterProxy(node), ConvertPoly.IsAdditive(node));
+        }
+
+        private static List<TextureSlot> DescribeSlots(NiTexturingProperty texturing)
+        {
+            var slots = new List<TextureSlot>();
+            void Add(string slot, TexDesc description)
+            {
+                // TexDesc references are not resolved by Niflib, look them up like ConvertPoly.GetTexture
+                if (description?.Source != null && texturing.File.ObjectsByRef.TryGetValue(description.Source.RefId, out var source) && source is NiSourceTexture texture)
+                {
+                    slots.Add(new TextureSlot(slot, SourceName(description.Source.RefId, texture), description.UVSetIndex));
+                }
+            }
+
+            Add("base", texturing.BaseTexture);
+            Add("dark", texturing.DarkTexture);
+            Add("detail", texturing.DetailTexture);
+            Add("gloss", texturing.GlossTexture);
+            Add("glow", texturing.GlowTexture);
+            Add("bump", texturing.BumpMapTexture);
+            Add("decal0", texturing.Decal0Texture);
+            Add("decal1", texturing.Decal1Texture);
+            Add("decal2", texturing.Decal2Texture);
+            Add("decal3", texturing.Decal3Texture);
+            foreach (var map in texturing.ShaderTextures.Where(m => m?.Map != null))
+            {
+                Add($"shader {map.MapID}", map.Map);
+            }
+            return slots;
+        }
+
+        private static string SourceName(uint refId, NiSourceTexture source)
+        {
+            return source.FileName?.Value is { Length: > 0 } file ? file : $"embedded #{refId}";
+        }
+
+        private static MaterialInfo DescribeMaterial(NiAVObject node)
+        {
+            var material = FindProperty<NiMaterialProperty>(node);
+            return material == null ? null : new MaterialInfo(material.Name?.Value, Color(material.AmbientColor), Color(material.DiffuseColor), Color(material.SpecularColor),
+                                                              Color(material.EmissiveColor), material.Glossiness, material.Alpha);
+        }
+
+        /// <summary>
+        /// NiAlphaProperty flags: bit 0 blending, bits 1 to 4 source factor, 5 to 8 destination factor, bit 9 alpha test
+        /// </summary>
+        private static AlphaInfo DescribeAlpha(NiAVObject node)
+        {
+            var alpha = FindProperty<NiAlphaProperty>(node);
+            if (alpha == null)
+            {
+                return null;
+            }
+            var flags = alpha.Flags;
+            return new AlphaInfo("0x" + flags.ToString("X4"), (flags & 1) != 0, (flags >> 1) & 0xF, (flags >> 5) & 0xF, ((flags >> 9) & 1) != 0, alpha.Threshold, ConvertPoly.IsAdditive(node));
+        }
+
+        private static VertexColorInfo DescribeVertexColors(NiAVObject node, NiGeometryData data)
+        {
+            var colors = data.HasVertexColors ? data.VertexColors : null;
+            if (colors == null || colors.Length == 0)
+            {
+                return null;
+            }
+            var property = FindProperty<NiVertexColorProperty>(node);
+            var (dominant, share, dropped) = ConvertPoly.AnalyzeLighting(colors);
+            // Same test as ConvertPoly.GetVertexColors
+            var drawn = property?.VertexMode == 2 && colors.Length == (data.Vertices?.Length ?? 0) && !dropped;
+            return new VertexColorInfo(colors.Length, property?.VertexMode, property?.LightingMode, Output.Color(dominant.Red, dominant.Green, dominant.Blue), Math.Round(share, 3), dropped, drawn);
+        }
+
+        // Same test as ConvertPoly.MarkWaterProxy
+        private static bool IsWaterProxy(NiAVObject node)
+        {
+            var named = ConvertPoly.IsWaterProxyName(ConvertPoly.GetMaterialName(node));
+            for (var current = node; current != null && !named; current = current.Parent)
+            {
+                named = ConvertPoly.IsWaterProxyName(current.Name?.Value);
+            }
+            return named;
+        }
+
+        private static SourceTexture Describe(uint refId, NiSourceTexture source)
+        {
+            string embedded = null;
+            if (source.InternalTexture != null && source.InternalTexture.IsValid() && source.InternalTexture.Object != null)
+            {
+                var data = source.InternalTexture.Object;
+                var size = data.MipMaps?.Length > 0 ? $"{data.MipMaps[0].Width}x{data.MipMaps[0].Height}" : "?";
+                var palette = data.Palette != null && data.Palette.IsValid() ? ", palette" : "";
+                embedded = $"{data.PixelFormat} {size} {data.BitsPerPixel} bpp{palette}, {data.NumMipMaps} mips";
+            }
+            return new SourceTexture(refId, source.FileName?.Value is { Length: > 0 } file ? file : null, embedded);
+        }
+
+        private static List<string> Extract(NiFile nif, string folder, string model)
+        {
+            Directory.CreateDirectory(folder);
+            var written = new List<string>();
+            foreach (var (refId, source) in nif.ObjectsByRef.Where(p => p.Value is NiSourceTexture).Select(p => (p.Key, (NiSourceTexture)p.Value)))
+            {
+                if (source.InternalTexture == null || !source.InternalTexture.IsValid() || source.InternalTexture.Object == null)
+                {
+                    continue;
+                }
+                var dds = EmbeddedTexture.ToDds(source.InternalTexture.Object);
+                if (dds == null)
+                {
+                    Console.Error.WriteLine($"Embedded texture #{refId}: pixel format {source.InternalTexture.Object.PixelFormat} not supported by EmbeddedTexture");
+                    continue;
+                }
+                var target = Path.GetFullPath(Path.Combine(folder, $"{model}_{refId}.dds"));
+                File.WriteAllBytes(target, dds);
+                written.Add(target);
+            }
+            return written;
+        }
+
+        private static T FindProperty<T>(NiAVObject node) where T : NiProperty
+        {
+            for (var current = node; current != null; current = current.Parent)
+            {
+                foreach (var property in current.Properties)
+                {
+                    if (property.IsValid() && property.Object is T match)
+                    {
+                        return match;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static string Color(Color3 color)
+        {
+            return Output.Color(color.Red, color.Green, color.Blue);
+        }
+
+        private static string Point(Vector3 point)
+        {
+            return $"{point.X:F0},{point.Y:F0},{point.Z:F0}";
+        }
+
+        private static void Print(Report report)
+        {
+            Console.WriteLine($"{report.Archive} > {report.Entry}  ({report.Header})");
+            if (report.ProxyOf != null)
+            {
+                Console.WriteLine($"NIFPROXY.csv: {report.ProxyOf} is replaced by this model");
+            }
+            if (report.Copies != null)
+            {
+                Console.WriteLine($"Other copies: {string.Join("; ", report.Copies.Where(c => c != report.Archive))}");
+            }
+            Console.WriteLine("Blocks: " + string.Join(", ", report.Blocks.Select(b => $"{b.Key} x{b.Value}")));
+
+            if (report.Textures.Count > 0)
+            {
+                Console.WriteLine("Textures:");
+                foreach (var texture in report.Textures)
+                {
+                    Console.WriteLine($"  #{texture.Ref} " + (texture.Embedded != null ? $"embedded {texture.Embedded}" : texture.File));
+                }
+            }
+
+            Console.WriteLine("Nodes:");
+            foreach (var node in report.Nodes)
+            {
+                var indent = new string(' ', 2 + node.Depth * 2);
+                Console.WriteLine($"{indent}{node.Type} \"{node.Name}\" {node.Flags}{(node.Skip == null ? "" : $"  [skipped: {node.Skip}]")}");
+                if (node.Extra != null)
+                {
+                    Console.WriteLine($"{indent}  extra {string.Join(", ", node.Extra)}");
+                }
+                if (node.Mesh != null)
+                {
+                    PrintMesh(node.Mesh, indent + "  ");
+                }
+            }
+
+            if (report.Extracted != null)
+            {
+                Console.WriteLine($"Extracted {report.Extracted.Count} embedded textures:");
+                report.Extracted.ForEach(file => Console.WriteLine("  " + file));
+            }
+        }
+
+        private static void PrintMesh(MeshInfo mesh, string indent)
+        {
+            Console.WriteLine($"{indent}mesh {mesh.Vertices} vertices, {mesh.Triangles} triangles, {mesh.Min} .. {mesh.Max}");
+            var drawn = mesh.Texture1 == null ? "no texture (material color)" : mesh.Texture1 + (mesh.Texture2 == null ? "" : " + " + mesh.Texture2);
+            Console.WriteLine($"{indent}draws {drawn}{(mesh.DarkMap == null ? "" : ", dark map " + mesh.DarkMap)}");
+            if (mesh.Slots != null && mesh.Slots.Count > 0)
+            {
+                Console.WriteLine($"{indent}slots {string.Join(", ", mesh.Slots.Select(s => $"{s.Slot}={s.Texture} (uv {s.UvSet})"))}");
+            }
+            if (mesh.Indexes != null)
+            {
+                Console.WriteLine($"{indent}indexes {string.Join(", ", mesh.Indexes.Select(i => $"{i.Key}={i.Value}"))}");
+            }
+            if (mesh.Material != null)
+            {
+                var material = mesh.Material;
+                Console.WriteLine($"{indent}material \"{material.Name}\" ambient {material.Ambient} diffuse {material.Diffuse} specular {material.Specular} emissive {material.Emissive} gloss {material.Glossiness:F1} alpha {material.Alpha:F2}");
+            }
+            if (mesh.Alpha != null)
+            {
+                var alpha = mesh.Alpha;
+                Console.WriteLine($"{indent}alpha {alpha.Flags} blend {alpha.Blend} src {alpha.Source} dst {alpha.Destination} test {alpha.Test} threshold {alpha.Threshold}{(alpha.Additive ? ", additive (left out)" : "")}");
+            }
+            if (mesh.VertexColors != null)
+            {
+                var colors = mesh.VertexColors;
+                var mode = colors.VertexMode == null ? "no NiVertexColorProperty" : $"vertex mode {colors.VertexMode}, lighting mode {colors.LightingMode}";
+                var verdict = colors.VertexMode != 2 ? "not drawn (needs vertex mode 2)" : colors.Drawn ? "drawn as lighting" : "dropped (flat or dark base)";
+                Console.WriteLine($"{indent}vertex colors {colors.Count}, {mode}, most common {colors.Dominant} on {colors.DominantShare * 100:F0}%: {verdict}; dungeons without [dungeonfix] catacombs_usevertex_emittance draw none");
+            }
+            if (mesh.WaterProxy)
+            {
+                Console.WriteLine($"{indent}water proxy (drawn last, only over covered pixels)");
+            }
+        }
+    }
+}

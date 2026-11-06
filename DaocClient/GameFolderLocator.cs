@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace MapCreator.Classes
 {
     /// <summary>
-    /// Finds a DAoC client folder (a folder containing camelot.exe)
+    /// Finds a DAoC client folder (a folder containing camelot.exe). Also compiled into DaocInspect.
     /// </summary>
     internal static class GameFolderLocator
     {
@@ -16,22 +16,29 @@ namespace MapCreator.Classes
             return !string.IsNullOrEmpty(path) && File.Exists(Path.Combine(path, "camelot.exe"));
         }
 
-        public static bool CheckGamePath()
-        {
-            var checkFile = string.Format("{0}\\{1}", AppSettings.Current.GamePath, "camelot.exe");
-            if (!File.Exists(checkFile))
-            {
-                AppLog.Log("camelot.exe not found in gamepath!");
-                return false;
-            }
-
-            return true;
-        }
-
         public static string Find()
         {
+            return FirstGameFolder(Candidates());
+        }
+
+        /// <summary>
+        /// The client folder of one launcher: "eden" or "blackthorn"
+        /// </summary>
+        public static string Find(string client)
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return client?.ToLowerInvariant() switch
+            {
+                "eden" => FirstGameFolder(new[] { ReadLauncherKey(Path.Combine(appData, "eden-launcher", "config.json"), "gameDir") }),
+                "blackthorn" or "bt" => FirstGameFolder(new[] { ReadLauncherKey(Path.Combine(appData, "bt-launcher", "config.json"), "gamePath") }),
+                _ => null
+            };
+        }
+
+        private static string FirstGameFolder(IEnumerable<string> candidates)
+        {
             // Launchers may mix separators (C:/Games/Blackthorn DAoC)
-            return Candidates().Where(path => !string.IsNullOrEmpty(path)).Select(path => Path.GetFullPath(path).TrimEnd('\\')).FirstOrDefault(IsGameFolder);
+            return candidates.Where(path => !string.IsNullOrEmpty(path)).Select(path => Path.GetFullPath(path).TrimEnd('\\')).FirstOrDefault(IsGameFolder);
         }
 
         private static IEnumerable<string> Candidates()
