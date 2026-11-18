@@ -10,7 +10,7 @@ namespace DaocInspect
     /// </summary>
     internal sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "json", "hex", "entries", "help" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "json", "hex", "entries", "full", "help" };
 
         private readonly List<string> positionals = new();
         private readonly Dictionary<string, string> values = new(StringComparer.OrdinalIgnoreCase);

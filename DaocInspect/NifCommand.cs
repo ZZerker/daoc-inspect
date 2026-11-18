@@ -19,6 +19,10 @@ namespace DaocInspect
     {
         private static readonly string[] IndexNames = { "Texture1Index", "Texture2Index", "DarkIndex", "DetailIndex" };
 
+        private static readonly string[] ModelMagics = { "Gamebryo File Format", "NetImmerse File Format" };
+
+        private const float NO_TIME = 1e30f;
+
         public sealed record TextureSlot(string Slot, string Texture, uint UvSet);
 
         public sealed record SourceTexture(uint Ref, string File, string Embedded);
@@ -34,8 +38,13 @@ namespace DaocInspect
 
         public sealed record NodeInfo(int Depth, string Type, string Name, string Flags, string Skip, List<string> Extra, MeshInfo Mesh);
 
+        public sealed record KeyframeInfo(uint Ref, uint OwnerRef, string Target, string Extra, string OwnerType, bool ByChainOrder,
+                                          float StartTime, float StopTime,
+                                          int RotationKeys, string RotationInterp, int PositionKeys, string PositionInterp,
+                                          int ScaleKeys, string ScaleInterp);
+
         public sealed record Report(string Archive, string Entry, string Header, string ProxyOf, List<string> Copies, Dictionary<string, int> Blocks,
-                                    List<SourceTexture> Textures, List<NodeInfo> Nodes, List<string> Extracted);
+                                    List<SourceTexture> Textures, List<NodeInfo> Nodes, List<string> Extracted, List<KeyframeInfo> Keyframes);
 
         public static int Run(Options options)
         {
@@ -45,18 +54,18 @@ namespace DaocInspect
 
             byte[] bytes;
             string entryName;
-            if (Path.GetExtension(path).Equals(".nif", StringComparison.OrdinalIgnoreCase))
-            {
-                bytes = File.ReadAllBytes(path);
-                entryName = Path.GetFileName(path);
-            }
-            else
+            if (IsArchive(path))
             {
                 using var archive = MpkArchive.Open(path);
                 var entry = PickEntry(archive, model, options.Positional(2))
                             ?? throw new FileNotFoundException($"No NIF entry in {path}: {string.Join(", ", archive.Entries.Select(e => e.Name))}");
                 bytes = archive.ReadBytes(entry);
                 entryName = entry.Name;
+            }
+            else
+            {
+                bytes = File.ReadAllBytes(path);
+                entryName = Path.GetFileName(path);
             }
 
             NiFile nif;
@@ -111,6 +120,12 @@ namespace DaocInspect
             var copies = folders.Select(folder => Path.Combine(folder, model + ".npk")).Where(File.Exists).ToList();
             if (copies.Count == 0)
             {
+                // a loose animation under the game folder (anims\WLF_IDLE.kfa) has no .npk to find
+                var loose = Path.Combine(game, target);
+                if (File.Exists(loose))
+                {
+                    return (Path.GetFullPath(loose), model, null, null);
+                }
                 throw new FileNotFoundException($"{model}.npk not found in: {string.Join("; ", folders)}{(zoneId == null ? " (zone models need --zone)" : "")}");
             }
 
@@ -126,6 +141,137 @@ namespace DaocInspect
                 return archive.Find(entryName) ?? throw new FileNotFoundException($"{entryName} not in {archive.Name}");
             }
             return archive.Find(model + ".nif") ?? archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".nif", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// Archive or model by the first bytes: a loose .kfa holds a NIF although its extension says nothing of it
+        /// </summary>
+        private static bool IsArchive(string path)
+        {
+            var head = new byte[24];
+            int read;
+            using (var stream = File.OpenRead(path))
+            {
+                read = stream.Read(head, 0, head.Length);
+            }
+            if (read < head.Length)
+            {
+                throw new InvalidDataException($"{path} is too small to be an archive or a model ({read} bytes)");
+            }
+
+            var text = Encoding.ASCII.GetString(head);
+            if (text.StartsWith("MPAK", StringComparison.Ordinal))
+            {
+                return true;
+            }
+            if (ModelMagics.Any(magic => text.StartsWith(magic, StringComparison.Ordinal)))
+            {
+                return false;
+            }
+            throw new InvalidDataException($"{path} is neither an MPAK archive nor a NIF/KFA file (starts with \"{text.TrimEnd('\0')}\")");
+        }
+
+        /// <summary>
+        /// Keyframes of every NiKeyframeController in the file: the animated nodes of a .kfa are not children of the root
+        /// </summary>
+        private static List<KeyframeInfo> DescribeKeyframes(NiFile nif)
+        {
+            var controllers = nif.ObjectsByRef.Where(pair => pair.Value is NiKeyframeController).OrderBy(pair => pair.Key).ToList();
+            if (controllers.Count == 0)
+            {
+                return null;
+            }
+            var nodes = nif.ObjectsByRef.Where(pair => pair.Value is NiAVObject).OrderBy(pair => pair.Key).ToList();
+            return controllers.Select((pair, index) => DescribeKeyframe(nif, pair.Key, (NiKeyframeController)pair.Value, nodes, index)).ToList();
+        }
+
+        /// <summary>
+        /// Niflib leaves some references unresolved (the target of a .kfa controller among them), so look the ref id up itself
+        /// </summary>
+        private static T Resolve<T>(NiFile nif, NiRef<T> reference) where T : NiObject
+        {
+            if (reference == null || !reference.IsValid())
+            {
+                return null;
+            }
+            if (reference.Object != null)
+            {
+                return reference.Object;
+            }
+            return nif.ObjectsByRef.TryGetValue(reference.RefId, out var found) ? found as T : null;
+        }
+
+        /// <summary>
+        /// The node a controller animates: its Target when the file names one, else the node at the same step of the block
+        /// lists - a .kfa has no target references at all (verified on anims\WLF_IDLE.kfa: every Target is 0xFFFFFFFF)
+        /// </summary>
+        private static (NiObjectNET Node, uint Ref, bool ByChainOrder) AnimatedNode(NiFile nif, NiKeyframeController controller, List<KeyValuePair<uint, NiObject>> nodes, int index)
+        {
+            var target = Resolve(nif, controller.Target);
+            if (target != null)
+            {
+                return (target, controller.Target.RefId, false);
+            }
+            return index < nodes.Count ? ((NiObjectNET)nodes[index].Value, nodes[index].Key, true) : (null, NiFile.INVALID_REF, false);
+        }
+
+        /// <summary>
+        /// The node's first NiStringExtraData: in a .kfa that is the decimal animnode.dat index of the bone it animates,
+        /// in a model file any other note
+        /// </summary>
+        private static string ExtraString(NiFile nif, NiObjectNET node)
+        {
+            if (node?.ExtraData == null)
+            {
+                return null;
+            }
+            foreach (var reference in node.ExtraData)
+            {
+                if (Resolve(nif, reference) is NiStringExtraData text && !string.IsNullOrEmpty(text.StringData?.Value))
+                {
+                    // some notes span several lines (bfarmhouse: "LODDistance = 0.0\nMapChannel:6 = backup of 1")
+                    return Regex.Replace(text.StringData.Value, @"\s+", " ").Trim();
+                }
+            }
+            return null;
+        }
+
+
+        private static KeyframeInfo DescribeKeyframe(NiFile nif, uint refId, NiKeyframeController controller, List<KeyValuePair<uint, NiObject>> nodes, int index)
+        {
+            var data = Resolve(nif, controller.Data);
+            var rotations = data?.Rotations;
+
+            var rotationKeys = data?.QuaternionKeys?.Length ?? 0;
+            var rotationInterp = Interpolation(data?.KeyType ?? default);
+            if (rotations != null)
+            {
+                // XYZ euler keys: one group per axis, the key type says so and no quaternion group was read
+                rotationKeys = rotations.Sum(group => group?.Values?.Length ?? 0);
+                rotationInterp = string.Join("/", rotations.Select(group => Interpolation(group?.Interpolation ?? default)).Distinct());
+            }
+
+            var animated = AnimatedNode(nif, controller, nodes, index);
+            var translations = data?.Translations;
+            var scales = data?.Scales;
+            return new KeyframeInfo(refId, animated.Ref, animated.Node?.Name?.Value, ExtraString(nif, animated.Node), animated.Node?.GetType().Name, animated.ByChainOrder,
+                                    controller.StartTime, controller.StopTime,
+                                    rotationKeys, rotationInterp,
+                                    translations?.Values?.Length ?? 0, Interpolation(translations?.Interpolation ?? default),
+                                    scales?.Values?.Length ?? 0, Interpolation(scales?.Interpolation ?? default));
+        }
+
+        private static string Interpolation(eKeyType type)
+        {
+            return Enum.IsDefined(typeof(eKeyType), type) ? type.ToString() : (uint)type + " (none)";
+        }
+
+        /// <summary>
+        /// A controller without keys holds the float extremes instead of a time range
+        /// </summary>
+        private static string Time(float seconds)
+        {
+            return Math.Abs(seconds) > NO_TIME ? "unset" : seconds.ToString("0.###");
         }
 
         private static bool IsReadable(string archivePath, string model)
@@ -173,7 +319,7 @@ namespace DaocInspect
                 .Select(pair => Describe(pair.Key, (NiSourceTexture)pair.Value)).ToList();
             var blocks = nif.ObjectsByRef.Values.GroupBy(o => o.GetType().Name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count());
             var extracted = extractFolder == null ? null : Extract(nif, extractFolder, model);
-            return new Report(path, entryName, header, proxyOf, copies, blocks, textures, nodes, extracted);
+            return new Report(path, entryName, header, proxyOf, copies, blocks, textures, nodes, extracted, DescribeKeyframes(nif));
         }
 
         private static void Walk(NiAVObject node, int depth, bool parentSkipped, ConvertPoly converter, List<NodeInfo> nodes)
@@ -383,6 +529,19 @@ namespace DaocInspect
                 Console.WriteLine($"Other copies: {string.Join("; ", report.Copies.Where(c => c != report.Archive))}");
             }
             Console.WriteLine("Blocks: " + string.Join(", ", report.Blocks.Select(b => $"{b.Key} x{b.Value}")));
+
+            if (report.Keyframes != null)
+            {
+                Console.WriteLine($"Keyframes ({report.Keyframes.Count} NiKeyframeController):");
+                foreach (var keyframe in report.Keyframes)
+                {
+                    var animated = keyframe.OwnerRef == NiFile.INVALID_REF ? "no animated node"
+                                   : $"#{keyframe.OwnerRef} {keyframe.OwnerType} \"{keyframe.Target}\"" + (keyframe.Extra == null ? string.Empty : $" extra \"{keyframe.Extra}\"")
+                                     + (keyframe.ByChainOrder ? " (chain order)" : string.Empty);
+                    Console.WriteLine($"  #{keyframe.Ref} -> {animated}  {Time(keyframe.StartTime)} .. {Time(keyframe.StopTime)} s");
+                    Console.WriteLine($"    rotation {keyframe.RotationKeys} keys {keyframe.RotationInterp}, position {keyframe.PositionKeys} keys {keyframe.PositionInterp}, scale {keyframe.ScaleKeys} keys {keyframe.ScaleInterp}");
+                }
+            }
 
             if (report.Textures.Count > 0)
             {

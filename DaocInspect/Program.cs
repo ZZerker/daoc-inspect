@@ -20,7 +20,12 @@ namespace DaocInspect
               mpk diff <relative archive> --a eden --b blackthorn
               nif <archive|.nif|model> [entry] [--zone N] [--extract-textures folder]
                                                          nodes, skip reasons, textures drawn, materials,
-                                                         alpha, vertex colors as the renderer sees them
+                                                         alpha, vertex colors as the renderer sees them;
+                                                         keyframe data for a .kfa or an animated .nif
+              file-info <file|archive> [entry]           PCX, DDS, TGA, BMP header: size, pixels, format details
+              csv <archive> <entry> [--col N] [--where text] [--limit N]
+                                                         rows of a gamedata table (two header rows, then data)
+              zone-keys <zone id> [--full]               [zoneNNN] section of zones.dat plus every sector.dat key
               client-diff [--a eden] [--b blackthorn] [--under zones,frontiers,phousing,Tutorial] [--entries]
                                                          files that differ between two installs
 
@@ -49,6 +54,9 @@ namespace DaocInspect
                 {
                     "mpk" => MpkCommands.Run(options),
                     "nif" => NifCommand.Run(options),
+                    "file-info" => FileFormatCommand.Run(options),
+                    "csv" => CsvCommand.Run(options),
+                    "zone-keys" => ZoneKeysCommand.Run(options),
                     "client-diff" => ClientDiff.Run(options),
                     _ => throw new UsageException($"Unknown command \"{command}\"")
                 };
