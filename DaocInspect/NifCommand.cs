@@ -41,10 +41,20 @@ namespace DaocInspect
         public sealed record KeyframeInfo(uint Ref, uint OwnerRef, string Target, string Extra, string OwnerType, bool ByChainOrder,
                                           float StartTime, float StopTime,
                                           int RotationKeys, string RotationInterp, int PositionKeys, string PositionInterp,
-                                          int ScaleKeys, string ScaleInterp);
+                                          int ScaleKeys, string ScaleInterp, uint RotationKeyType, uint? RotationOrder);
+
+        public sealed record ControllerInfo(uint Ref, string Type, uint? TargetRef, string TargetName, string TargetType, string Flags, int CycleType, bool Active,
+                                            float? Frequency, float? Phase, float? StartTime, float? StopTime);
+
+        public sealed record TextKeyInfo(uint Ref, string Name, float Time, string Text);
+
+        public sealed record PropertyInfo(uint Ref, string Type, string Name, string Flags, uint? ZCompareMode, bool? StencilEnabled, string StencilFunction, uint? StencilRef,
+                                          uint? StencilMask, string FailAction, string ZFailAction, string PassAction, string FaceDrawMode,
+                                          string EffectType, string CoordGenType, string TextureFiltering, string TextureClamping, string EffectTexture);
 
         public sealed record Report(string Archive, string Entry, string Header, string ProxyOf, List<string> Copies, Dictionary<string, int> Blocks,
-                                    List<SourceTexture> Textures, List<NodeInfo> Nodes, List<string> Extracted, List<KeyframeInfo> Keyframes);
+                                    List<SourceTexture> Textures, List<NodeInfo> Nodes, List<string> Extracted, List<KeyframeInfo> Keyframes,
+                                    List<ControllerInfo> Controllers, List<TextKeyInfo> TextKeys, List<PropertyInfo> Properties);
 
         public static int Run(Options options)
         {
@@ -243,6 +253,12 @@ namespace DaocInspect
             var rotations = data?.Rotations;
 
             var rotationKeys = data?.QuaternionKeys?.Length ?? 0;
+            // Niflib reads the order word of a type 4 key as UnkownFloat: reinterpret its bits
+            uint? rotationOrder = null;
+            if (data != null && data.KeyType == eKeyType.XYZ_ROTATION_KEY)
+            {
+                rotationOrder = BitConverter.SingleToUInt32Bits(data.UnkownFloat);
+            }
             var rotationInterp = Interpolation(data?.KeyType ?? default);
             if (rotations != null)
             {
@@ -258,7 +274,76 @@ namespace DaocInspect
                                     controller.StartTime, controller.StopTime,
                                     rotationKeys, rotationInterp,
                                     translations?.Values?.Length ?? 0, Interpolation(translations?.Interpolation ?? default),
-                                    scales?.Values?.Length ?? 0, Interpolation(scales?.Interpolation ?? default));
+                                    scales?.Values?.Length ?? 0, Interpolation(scales?.Interpolation ?? default),
+                                    data == null ? 0 : (uint)data.KeyType, rotationOrder);
+        }
+
+        private static float? Finite(float value)
+        {
+            if (float.IsFinite(value))
+            {
+                return value;
+            }
+            return null;
+        }
+
+        private static List<ControllerInfo> DescribeControllers(NiFile nif)
+        {
+            var list = new List<ControllerInfo>();
+            foreach (var pair in nif.ObjectsByRef.Where(p => p.Value is NiTimeController).OrderBy(p => p.Key))
+            {
+                var controller = (NiTimeController)pair.Value;
+                var target = Resolve(nif, controller.Target);
+                uint? targetRef = controller.Target != null && controller.Target.IsValid() ? controller.Target.RefId : null;
+                list.Add(new ControllerInfo(pair.Key, controller.GetType().Name, targetRef, target?.Name?.Value, target?.GetType().Name,
+                                            "0x" + controller.Flags.ToString("X4"), controller.Flags & 6, (controller.Flags & 8) != 0,
+                                            Finite(controller.Frequency), Finite(controller.Phase), Finite(controller.StartTime), Finite(controller.StopTime)));
+            }
+            return list.Count == 0 ? null : list;
+        }
+
+        private static List<TextKeyInfo> DescribeTextKeys(NiFile nif)
+        {
+            var list = new List<TextKeyInfo>();
+            foreach (var pair in nif.ObjectsByRef.Where(p => p.Value is NiTextKeyExtraData).OrderBy(p => p.Key))
+            {
+                var extra = (NiTextKeyExtraData)pair.Value;
+                foreach (var key in extra.TextKeys ?? Array.Empty<StringKey>())
+                {
+                    list.Add(new TextKeyInfo(pair.Key, extra.Name?.Value, key.Time, key.Value?.Value));
+                }
+            }
+            return list.Count == 0 ? null : list;
+        }
+
+        /// <summary>
+        /// Z buffer, stencil and texture effect blocks of the file, whichever node holds them
+        /// </summary>
+        private static List<PropertyInfo> DescribeProperties(NiFile nif)
+        {
+            var list = new List<PropertyInfo>();
+            foreach (var pair in nif.ObjectsByRef.OrderBy(p => p.Key))
+            {
+                switch (pair.Value)
+                {
+                    case NiZBufferProperty z:
+                        list.Add(new PropertyInfo(pair.Key, nameof(NiZBufferProperty), z.Name?.Value, "0x" + z.Flags.ToString("X4"), z.ZCompareMode,
+                                                  null, null, null, null, null, null, null, null, null, null, null, null, null));
+                        break;
+                    case NiStencilProperty st:
+                        list.Add(new PropertyInfo(pair.Key, nameof(NiStencilProperty), st.Name?.Value, "0x" + st.Flags.ToString("X4"), null,
+                                                  st.IsStencilEnabled, st.StencilFunction.ToString(), st.StencilRef, st.StencilMask, st.FailAction.ToString(),
+                                                  st.ZFailAction.ToString(), st.PassAction.ToString(), (uint)st.FaceDrawMode + " " + st.FaceDrawMode,
+                                                  null, null, null, null, null));
+                        break;
+                    case NiTextureEffect fx:
+                        list.Add(new PropertyInfo(pair.Key, nameof(NiTextureEffect), fx.Name?.Value, null, null, null, null, null, null, null, null, null, null,
+                                                  fx.EffectType.ToString(), fx.CoordGenType.ToString(), fx.TextureFiltering.ToString(), fx.TextureClamping.ToString(),
+                                                  Resolve(nif, fx.SourceTexture)?.FileName?.Value));
+                        break;
+                }
+            }
+            return list.Count == 0 ? null : list;
         }
 
         private static string Interpolation(eKeyType type)
@@ -319,7 +404,8 @@ namespace DaocInspect
                 .Select(pair => Describe(pair.Key, (NiSourceTexture)pair.Value)).ToList();
             var blocks = nif.ObjectsByRef.Values.GroupBy(o => o.GetType().Name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count());
             var extracted = extractFolder == null ? null : Extract(nif, extractFolder, model);
-            return new Report(path, entryName, header, proxyOf, copies, blocks, textures, nodes, extracted, DescribeKeyframes(nif));
+            return new Report(path, entryName, header, proxyOf, copies, blocks, textures, nodes, extracted, DescribeKeyframes(nif),
+                              DescribeControllers(nif), DescribeTextKeys(nif), DescribeProperties(nif));
         }
 
         private static void Walk(NiAVObject node, int depth, bool parentSkipped, ConvertPoly converter, List<NodeInfo> nodes)
@@ -540,6 +626,28 @@ namespace DaocInspect
                                      + (keyframe.ByChainOrder ? " (chain order)" : string.Empty);
                     Console.WriteLine($"  #{keyframe.Ref} -> {animated}  {Time(keyframe.StartTime)} .. {Time(keyframe.StopTime)} s");
                     Console.WriteLine($"    rotation {keyframe.RotationKeys} keys {keyframe.RotationInterp}, position {keyframe.PositionKeys} keys {keyframe.PositionInterp}, scale {keyframe.ScaleKeys} keys {keyframe.ScaleInterp}");
+                }
+            }
+
+            if (report.Controllers != null)
+            {
+                Console.WriteLine($"Controllers ({report.Controllers.Count}):");
+                foreach (var c in report.Controllers)
+                {
+                    Console.WriteLine($"  #{c.Ref} {c.Type} -> {c.TargetType} \"{c.TargetName}\" flags {c.Flags} cycle {c.CycleType} active {c.Active} freq {c.Frequency} phase {c.Phase} {c.StartTime} .. {c.StopTime}");
+                }
+            }
+            if (report.TextKeys != null)
+            {
+                Console.WriteLine($"Text keys ({report.TextKeys.Count}):");
+                report.TextKeys.ForEach(k => Console.WriteLine($"  #{k.Ref} {k.Time:0.###} \"{k.Text}\""));
+            }
+            if (report.Properties != null)
+            {
+                Console.WriteLine("Z buffer, stencil, texture effects:");
+                foreach (var p in report.Properties)
+                {
+                    Console.WriteLine($"  #{p.Ref} {p.Type} flags {p.Flags} zcompare {p.ZCompareMode} stencil {p.StencilEnabled} {p.StencilFunction} face {p.FaceDrawMode} effect {p.EffectType} coordgen {p.CoordGenType}");
                 }
             }
 
