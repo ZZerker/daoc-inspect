@@ -79,6 +79,11 @@ namespace NifUtil.Objects
         /// </summary>
         public bool IsAdditive { get; set; }
 
+        /// <summary>
+        /// SpeedTree leaf card that turns toward the viewer like the client's, null for every other triangle
+        /// </summary>
+        public LeafCard Card { get; set; }
+
         public Polygon(Vector3 p1, Vector3 p2, Vector3 p3, string texture = null, Vector2[] uvs = null)
         {
             this.Vectors = new Vector3[3];
@@ -94,6 +99,12 @@ namespace NifUtil.Objects
             this.DarkUvs = null;
             this.MaterialColor = -1;
             this.EmissiveColor = -1;
+            this.Card = null;
         }
     }
+
+    /// <summary>
+    /// Offsets of the three corners from the card centre along the card's across and up axes (model units) and the leaf's lighting normal
+    /// </summary>
+    public sealed record LeafCard(Vector2[] Offsets, Vector3 Normal);
 }
