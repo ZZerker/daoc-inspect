@@ -35,23 +35,46 @@ namespace DaocInspect
             var column = options.GetInt("col", -1);
             var where = options.Get("where");
             var limit = options.GetInt("limit", 50);
+            var outFile = options.Get("out");
             var rows = lines.Skip(2).Where(r => where == null || r.Contains(where, StringComparison.OrdinalIgnoreCase)).ToList();
             var total = lines.Count - 2;
             var shown = rows.Take(limit).Select(r => Pick(r, column)).ToList();
 
             if (options.Json)
             {
-                Output.Json(new { Archive = path, Entry = entryName, Group = Pick(lines[0], column), Names = Pick(lines[1], column), Total = total, Matched = rows.Count, Shown = shown });
+                var payload = new { Archive = path, Entry = entryName, Group = Pick(lines[0], column), Names = Pick(lines[1], column), Total = total, Matched = rows.Count, Shown = shown };
+                if (outFile != null)
+                {
+                    File.WriteAllText(outFile, Output.Serialize(payload));
+                    Console.Error.WriteLine($"wrote {shown.Count} rows to {Path.GetFullPath(outFile)}");
+                }
+                else
+                {
+                    Output.Json(payload);
+                }
                 return rows.Count > 0 ? 0 : 1;
             }
 
-            Console.WriteLine($"{path} > {entryName}");
-            Console.WriteLine("group  " + Pick(lines[0], column));
-            Console.WriteLine("names  " + Pick(lines[1], column));
-            shown.ForEach(Console.WriteLine);
-            Console.WriteLine($"{total:N0} data rows"
-                              + (rows.Count == total ? string.Empty : $", {rows.Count:N0} matching \"{where}\"")
-                              + (shown.Count < rows.Count ? $", showing the first {limit} (--limit)" : string.Empty));
+            var outLines = new List<string>
+            {
+                $"{path} > {entryName}",
+                "group  " + Pick(lines[0], column),
+                "names  " + Pick(lines[1], column)
+            };
+            outLines.AddRange(shown);
+            outLines.Add($"{total:N0} data rows"
+                         + (rows.Count == total ? string.Empty : $", {rows.Count:N0} matching \"{where}\"")
+                         + (shown.Count < rows.Count ? $", showing the first {limit} (--limit)" : string.Empty));
+
+            if (outFile != null)
+            {
+                File.WriteAllLines(outFile, outLines);
+                Console.Error.WriteLine($"wrote {shown.Count} rows to {Path.GetFullPath(outFile)}");
+            }
+            else
+            {
+                outLines.ForEach(Console.WriteLine);
+            }
             return rows.Count > 0 ? 0 : 1;
         }
 

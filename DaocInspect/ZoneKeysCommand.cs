@@ -89,7 +89,7 @@ namespace DaocInspect
         /// <summary>
         /// The ini rules of MapCreator's DatFile.cs:14-45, but keeping the order of sections and keys
         /// </summary>
-        private static List<Section> Parse(byte[] data)
+        internal static List<Section> Parse(byte[] data)
         {
             var sections = new List<Section>();
             Section current = null;
@@ -136,6 +136,6 @@ namespace DaocInspect
             return new KeyRow(key, shortened ? value[..VALUE_CUT] : value, shortened);
         }
 
-        private sealed record Section(string Name, List<KeyValuePair<string, string>> Keys);
+        internal sealed record Section(string Name, List<KeyValuePair<string, string>> Keys);
     }
 }

@@ -23,9 +23,11 @@ namespace DaocInspect
                                                          alpha, vertex colors as the renderer sees them;
                                                          keyframe data for a .kfa or an animated .nif
               file-info <file|archive> [entry]           PCX, DDS, TGA, BMP header: size, pixels, format details
-              csv <archive> <entry> [--col N] [--where text] [--limit N]
-                                                         rows of a gamedata table (two header rows, then data)
+              csv <archive> <entry> [--col N] [--where text] [--limit N] [--out file]
+                                                         rows of a gamedata table (two header rows, then data);
+                                                         --out file saves the rows instead of printing them
               zone-keys <zone id> [--full]               [zoneNNN] section of zones.dat plus every sector.dat key
+              zones [--find text] [--region N]           zone id by name: every [zoneNNN] with name, region, folder
               client-diff [--a eden] [--b blackthorn] [--under zones,frontiers,phousing,Tutorial] [--entries]
                                                          files that differ between two installs
 
@@ -57,6 +59,7 @@ namespace DaocInspect
                     "file-info" => FileFormatCommand.Run(options),
                     "csv" => CsvCommand.Run(options),
                     "zone-keys" => ZoneKeysCommand.Run(options),
+                    "zones" => ZonesCommand.Run(options),
                     "client-diff" => ClientDiff.Run(options),
                     _ => throw new UsageException($"Unknown command \"{command}\"")
                 };

@@ -18,7 +18,12 @@ namespace DaocInspect
 
         public static void Json(object value)
         {
-            Console.Out.WriteLine(JsonSerializer.Serialize(value, JsonOptions));
+            Console.Out.WriteLine(Serialize(value));
+        }
+
+        public static string Serialize(object value)
+        {
+            return JsonSerializer.Serialize(value, JsonOptions);
         }
 
         public static string Timestamp(uint seconds)
