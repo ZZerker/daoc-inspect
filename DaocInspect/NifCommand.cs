@@ -31,7 +31,7 @@ namespace DaocInspect
 
         public sealed record AlphaInfo(string Flags, bool Blend, int Source, int Destination, bool Test, int Threshold, bool Additive);
 
-        public sealed record VertexColorInfo(int Count, uint? VertexMode, uint? LightingMode, string Dominant, double DominantShare, bool Dropped, bool Drawn);
+        public sealed record VertexColorInfo(int Count, uint? VertexMode, uint? LightingMode, string Dominant, double DominantShare, bool Dropped, bool Drawn, int Tinted, string MostTinted);
 
         public sealed record MeshInfo(int Vertices, int Triangles, string Min, string Max, string Texture1, string Texture2, string DarkMap, List<TextureSlot> Slots,
                                       Dictionary<string, uint> Indexes, MaterialInfo Material, AlphaInfo Alpha, VertexColorInfo VertexColors, bool WaterProxy, bool Additive);
@@ -213,7 +213,7 @@ namespace DaocInspect
 
         /// <summary>
         /// The node a controller animates: its Target when the file names one, else the node at the same step of the block
-        /// lists - a .kfa has no target references at all (verified on anims\WLF_IDLE.kfa: every Target is 0xFFFFFFFF)
+        /// lists: a .kfa has no target references at all (verified on anims\WLF_IDLE.kfa: every Target is 0xFFFFFFFF)
         /// </summary>
         private static (NiObjectNET Node, uint Ref, bool ByChainOrder) AnimatedNode(NiFile nif, NiKeyframeController controller, List<KeyValuePair<uint, NiObject>> nodes, int index)
         {
@@ -226,8 +226,7 @@ namespace DaocInspect
         }
 
         /// <summary>
-        /// The node's first NiStringExtraData: in a .kfa that is the decimal animnode.dat index of the bone it animates,
-        /// in a model file any other note
+        /// The node's first NiStringExtraData: in a .kfa that is the decimal animnode.dat index of the bone it animates, in a model file any other note
         /// </summary>
         private static string ExtraString(NiFile nif, NiObjectNET node)
         {
@@ -528,7 +527,10 @@ namespace DaocInspect
             var (dominant, share, dropped) = ConvertPoly.AnalyzeLighting(colors);
             // Same test as ConvertPoly.GetVertexColors
             var drawn = property?.VertexMode == 2 && colors.Length == (data.Vertices?.Length ?? 0) && !dropped;
-            return new VertexColorInfo(colors.Length, property?.VertexMode, property?.LightingMode, Output.Color(dominant.Red, dominant.Green, dominant.Blue), Math.Round(share, 3), dropped, drawn);
+            // Red far below green and blue tints the texture cyan
+            var tinted = colors.Where(c => Math.Min(c.Green, c.Blue) - c.Red > 0.2f).OrderByDescending(c => Math.Min(c.Green, c.Blue) - c.Red).ToArray();
+            var mostTinted = tinted.Length == 0 ? null : Output.Color(tinted[0].Red, tinted[0].Green, tinted[0].Blue);
+            return new VertexColorInfo(colors.Length, property?.VertexMode, property?.LightingMode, Output.Color(dominant.Red, dominant.Green, dominant.Blue), Math.Round(share, 3), dropped, drawn, tinted.Length, mostTinted);
         }
 
         // Same test as ConvertPoly.MarkWaterProxy
@@ -710,7 +712,7 @@ namespace DaocInspect
                 var colors = mesh.VertexColors;
                 var mode = colors.VertexMode == null ? "no NiVertexColorProperty" : $"vertex mode {colors.VertexMode}, lighting mode {colors.LightingMode}";
                 var verdict = colors.VertexMode != 2 ? "not drawn (needs vertex mode 2)" : colors.Drawn ? "drawn as lighting" : "dropped (flat or dark base)";
-                Console.WriteLine($"{indent}vertex colors {colors.Count}, {mode}, most common {colors.Dominant} on {colors.DominantShare * 100:F0}%: {verdict}; dungeons without [dungeonfix] catacombs_usevertex_emittance draw none");
+                Console.WriteLine($"{indent}vertex colors {colors.Count}, {mode}, most common {colors.Dominant} on {colors.DominantShare * 100:F0}%{(colors.Tinted == 0 ? "" : $", {colors.Tinted} cyan tinted (up to {colors.MostTinted})")}: {verdict}; dungeons without [dungeonfix] catacombs_usevertex_emittance draw none");
             }
             if (mesh.WaterProxy)
             {

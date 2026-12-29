@@ -107,26 +107,9 @@ namespace DaocInspect
             return regionSections.TryGetValue($"region{regionId:D3}", out var section) ? section : null;
         }
 
-        /// <summary>
-        /// The client picks the folder from the region section keys only, phousing before frontiers before
-        /// tutorial; a zone-section
-        /// frontiers key does not count
-        /// </summary>
         private static string Folder(string game, string idText, ZoneKeysCommand.Section region)
         {
-            var parent = "zones";
-            if (region != null && Value(region, "phousing") == "1")
-            {
-                parent = Path.Combine("phousing", "zones");
-            }
-            else if (region != null && Value(region, "frontiers") == "1")
-            {
-                parent = Path.Combine("frontiers", "zones");
-            }
-            else if (region != null && Value(region, "tutorial") == "1")
-            {
-                parent = Path.Combine("Tutorial", "zones");
-            }
+            var parent = ClientLayout.ZoneRoot(region == null ? null : key => Value(region, key));
             var relative = Path.Combine(parent, "zone" + idText);
             return Directory.Exists(Path.Combine(game, relative)) ? relative : relative + " (missing)";
         }

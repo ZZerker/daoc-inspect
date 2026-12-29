@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -9,6 +10,30 @@ namespace NifUtil
     public static class ClientLayout
     {
         private static readonly string[] ZoneRoots = { "zones", "frontiers\\zones", "phousing\\zones", "Tutorial\\zones" };
+
+        /// <summary>
+        /// Zone root from the region section keys only, phousing before frontiers before tutorial
+        /// </summary>
+        public static string ZoneRoot(Func<string, string> regionKey)
+        {
+            if (regionKey == null)
+            {
+                return "zones";
+            }
+            if (regionKey("phousing") == "1")
+            {
+                return "phousing\\zones";
+            }
+            if (regionKey("frontiers") == "1")
+            {
+                return "frontiers\\zones";
+            }
+            if (regionKey("tutorial") == "1")
+            {
+                return "Tutorial\\zones";
+            }
+            return "zones";
+        }
 
         /// <summary>
         /// Searches all zone roots for the folder that holds datNNN.mpk
