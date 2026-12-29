@@ -10,13 +10,6 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
-  </PropertyGroup>
-
-  <!-- Next to MapCreatorNext.exe, sharing Mpk, NifParser and Niflib; release.yml leaves it out of the zip -->
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <OutputPath>..\Releases\</OutputPath>
   </PropertyGroup>
 
   <ItemGroup>

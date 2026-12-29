@@ -28,10 +28,3 @@ dotnet_naming_style.camel_case.capitalization = camel_case
 dotnet_naming_rule.private_fields_camel.symbols = private_fields
 dotnet_naming_rule.private_fields_camel.style = camel_case
 dotnet_naming_rule.private_fields_camel.severity = warning
-
-[*.Designer.cs]
-generated_code = true
-
-# Typed DataSet designers emit the obsolete serialization constructors
-[MapCreator/data/*.Designer.cs]
-dotnet_diagnostic.SYSLIB0051.severity = none

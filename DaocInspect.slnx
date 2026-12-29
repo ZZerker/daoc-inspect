@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="DaocClient.Tests/DaocClient.Tests.csproj" />
+  <Project Path="DaocClient/DaocClient.csproj" />
+  <Project Path="DaocInspect/DaocInspect.csproj" />
+  <Project Path="external/niflib.net/Niflib.csproj" />
+  <Project Path="Mpk.Tests/Mpk.Tests.csproj" />
+  <Project Path="Mpk/Mpk.csproj" />
+  <Project Path="NifUtil/NifUtil.csproj" />
+</Solution>
