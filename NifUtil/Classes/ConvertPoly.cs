@@ -33,6 +33,7 @@ namespace NifUtil.Classes
 
         // A mesh counts as unlit when this share of its vertices has one color
         private const double FLAT_SHARE = 0.9;
+        private const float CORRUPT_LIMIT = 1f;
 
         // A dark value on this share of the vertices is the mesh's base level, not a shadow
         private const double BASE_SHARE = 0.3;
@@ -43,6 +44,8 @@ namespace NifUtil.Classes
 	    private readonly List<(int First, int End)> waterProxies = new List<(int First, int End)>();
 
 	    internal Func<string, string, string> ResolveTexture { get; set; }
+
+        internal Func<string, string, string> ResolveDarkMap { get; set; }
 
         // Stores a texture embedded in the NIF (its id and DDS bytes) and returns the name to look it up by
         internal Func<uint, byte[], string> StoreTexture { get; set; }
@@ -124,7 +127,6 @@ namespace NifUtil.Classes
         {
             if (!this.IsValidNode(node)) return;
 
-            // Render Children
             if (node is NiTriShape shape)
             {
                 this.ParseShape(shape);
@@ -295,12 +297,24 @@ namespace NifUtil.Classes
 
         private TextureLayers ApplyTextureResolver(NiAVObject node, TextureLayers textures)
         {
-            if (this.ResolveTexture == null || textures.Texture1 == null)
+            if (this.ResolveDarkMap != null && textures.Dark != null)
+            {
+                textures = textures with { Dark = textures.Dark with { Name = this.ResolveDarkMap(GetMaterialName(node), textures.Dark.Name) } };
+            }
+
+            if (this.ResolveTexture == null)
             {
                 return textures;
             }
-            var name = this.ResolveTexture(GetMaterialName(node), textures.Texture1.Name);
-            return textures with { Texture1 = textures.Texture1 with { Name = name } };
+
+            var name = this.ResolveTexture(GetMaterialName(node), textures.Texture1?.Name);
+            if (textures.Texture1 != null)
+            {
+                return textures with { Texture1 = textures.Texture1 with { Name = name } };
+            }
+
+            // Old keep pieces carry only a material; its texture maps on the first uv set
+            return name == null ? textures : textures with { Texture1 = new BaseTexture(name, 0) };
         }
 
         internal static string GetMaterialName(NiAVObject node)
@@ -441,7 +455,18 @@ namespace NifUtil.Classes
             {
                 return colors;
             }
-            return AnalyzeLighting(colors).Dropped ? null : colors;
+            var (dominant, _, dropped) = AnalyzeLighting(colors);
+            if (dropped)
+            {
+                return null;
+            }
+            // Blackthorn's tir27 carries garbage like -14511,512,1903 on single vertices, clamped to cyan
+            return colors.Select(c => IsCorrupt(c) ? dominant : c).ToArray();
+        }
+
+        private static bool IsCorrupt(Color4 color)
+        {
+            return MathF.Min(color.Red, MathF.Min(color.Green, color.Blue)) < -CORRUPT_LIMIT || MathF.Max(color.Red, MathF.Max(color.Green, color.Blue)) > 1 + CORRUPT_LIMIT;
         }
 
         /// <summary>
@@ -520,7 +545,6 @@ namespace NifUtil.Classes
             var darkUvSet = textures.Dark != null && textures.Dark.UvSetIndex < (geometry.UVSets?.Length ?? 0) ? GetUvSet(geometry, textures.Dark) : null;
             var darkTexture = darkUvSet != null ? textures.Dark.Name : null;
 
-            // Transaform all vertices
             var verticesTransformed = new List<Vector3>();
             foreach (var vector in geometry.Vertices) verticesTransformed.Add(NumericsTransform.TransformCoordinate(vector, transformation));
 
@@ -547,10 +571,6 @@ namespace NifUtil.Classes
             }
         }
 
-        /// <summary>
-        /// Writes a plain version of the poly
-        /// </summary>
-        /// <param name="targetFile"></param>
         public void WritePlain(string targetFile)
         {
             using (var writer = new StreamWriter(targetFile))

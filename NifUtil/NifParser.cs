@@ -47,6 +47,8 @@ namespace NifUtil
         /// </summary>
         public Func<string, string, string> ResolveTexture { get; set; }
 
+        public Func<string, string, string> ResolveDarkMap { get; set; }
+
         /// <summary>
         /// Stores a texture embedded in the NIF (its id and DDS bytes) and returns the name it is found by; without it such meshes stay untextured
         /// </summary>
@@ -60,10 +62,6 @@ namespace NifUtil
             System.Threading.Thread.CurrentThread.CurrentUICulture = ci;
         }
 
-        /// <summary>
-        /// Loads a NIF file
-        /// </summary>
-        /// <param name="nifFile"></param>
         public void Load(string nifFile)
         {
             if (!System.IO.File.Exists(nifFile))
@@ -76,19 +74,12 @@ namespace NifUtil
             this.ReadNifFile();
         }
 
-        /// <summary>
-        /// Loads a NIF file
-        /// </summary>
-        /// <param name="nifFileStream"></param>
         public void Load(StreamReader nifFileStream)
         {
 	        this.fileReader = nifFileStream;
 	        this.ReadNifFile();
         }
 
-        /// <summary>
-        /// Reads the added nif File
-        /// </summary>
         private void ReadNifFile()
         {
             using (var br = new BinaryReader(this.fileReader.BaseStream))
@@ -97,11 +88,6 @@ namespace NifUtil
             }
         }
 
-        /// <summary>
-        /// Converts a nif
-        /// </summary>
-        /// <param name="type"></param>
-        /// <param name="targetFilename"></param>
         public void Convert(ConvertType type, string targetFilename)
         {
             switch (type)
@@ -121,7 +107,7 @@ namespace NifUtil
                     break;
                 case ConvertType.PolyText:
                 case ConvertType.Poly:
-                    var conv = new ConvertPoly(this.nifFile) { ResolveTexture = this.ResolveTexture, StoreTexture = this.StoreTexture };
+                    var conv = new ConvertPoly(this.nifFile) { ResolveTexture = this.ResolveTexture, ResolveDarkMap = this.ResolveDarkMap, StoreTexture = this.StoreTexture };
                     if (this.IsNodeDrawable != null)
                     {
                         conv.IsNodeDrawable += delegate (NiAVObject node)
