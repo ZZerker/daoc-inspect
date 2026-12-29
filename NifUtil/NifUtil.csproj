@@ -14,10 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Magick.NET-Q16-x64" Version="14.17.1" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <ProjectReference Include="..\DaocClient\DaocClient.csproj" />
     <ProjectReference Include="..\external\niflib.net\Niflib.csproj" />
   </ItemGroup>
 

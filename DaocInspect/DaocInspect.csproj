@@ -20,10 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\MapCreator\Classes\GameFolderLocator.cs" Link="GameFolderLocator.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <ProjectReference Include="..\DaocClient\DaocClient.csproj" />
     <ProjectReference Include="..\Mpk\Mpk.csproj" />
     <ProjectReference Include="..\NifUtil\NifUtil.csproj" />
     <ProjectReference Include="..\external\niflib.net\Niflib.csproj" />

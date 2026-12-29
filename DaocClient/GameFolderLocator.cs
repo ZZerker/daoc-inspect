@@ -4,21 +4,21 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 
-namespace MapCreator.Classes
+namespace DaocClient
 {
     /// <summary>
-    /// Finds a DAoC client folder (a folder containing camelot.exe). Also compiled into DaocInspect.
+    /// Finds a DAoC client folder (a folder containing camelot.exe)
     /// </summary>
-    internal static class GameFolderLocator
+    public static class GameFolderLocator
     {
         public static bool IsGameFolder(string path)
         {
-            return !string.IsNullOrEmpty(path) && File.Exists(Path.Combine(path, "camelot.exe"));
+            return !string.IsNullOrEmpty(path) && File.Exists(ClientFiles.Resolve(path, "camelot.exe"));
         }
 
         public static string Find()
         {
-            return FirstGameFolder(Candidates());
+            return FirstGameFolder(EdenCandidates().Concat(BlackthornCandidates()).Concat(CommonCandidates()));
         }
 
         /// <summary>
@@ -26,11 +26,10 @@ namespace MapCreator.Classes
         /// </summary>
         public static string Find(string client)
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             return client?.ToLowerInvariant() switch
             {
-                "eden" => FirstGameFolder(new[] { ReadLauncherKey(Path.Combine(appData, "eden-launcher", "config.json"), "gameDir") }),
-                "blackthorn" or "bt" => FirstGameFolder(new[] { ReadLauncherKey(Path.Combine(appData, "bt-launcher", "config.json"), "gamePath") }),
+                "eden" => FirstGameFolder(EdenCandidates()),
+                "blackthorn" or "bt" => FirstGameFolder(BlackthornCandidates()),
                 _ => null
             };
         }
@@ -38,22 +37,62 @@ namespace MapCreator.Classes
         private static string FirstGameFolder(IEnumerable<string> candidates)
         {
             // Launchers may mix separators (C:/Games/Blackthorn DAoC)
-            return candidates.Where(path => !string.IsNullOrEmpty(path)).Select(path => Path.GetFullPath(path).TrimEnd('\\')).FirstOrDefault(IsGameFolder);
+            return candidates.Where(path => !string.IsNullOrEmpty(path)).Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))).FirstOrDefault(IsGameFolder);
         }
 
-        private static IEnumerable<string> Candidates()
+        private static IEnumerable<string> EdenCandidates()
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            yield return ReadLauncherKey(Path.Combine(appData, "eden-launcher", "config.json"), "gameDir");
-            yield return ReadLauncherKey(Path.Combine(appData, "bt-launcher", "config.json"), "gamePath");
+            var config = LauncherConfig("eden-launcher");
+            yield return ReadLauncherKey(config, "gameDir");
+            if (OperatingSystem.IsWindows())
+            {
+                yield break;
+            }
 
-            var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            yield return Path.Combine(programFilesX86, "Electronic Arts", "Dark Age of Camelot");
-            yield return Path.Combine(programFiles, "Electronic Arts", "Dark Age of Camelot");
+            yield return InWinePrefix(ReadLauncherKey(config, "winePrefix"));
+            var protonPrefix = ReadLauncherKey(config, "protonPrefix");
+            yield return InWinePrefix(protonPrefix);
+            yield return protonPrefix == null ? null : InWinePrefix(Path.Combine(protonPrefix, "pfx"));
         }
 
-        private static string ReadLauncherKey(string configPath, string key)
+        private static IEnumerable<string> BlackthornCandidates()
+        {
+            var config = LauncherConfig("bt-launcher");
+            yield return ReadLauncherKey(config, "gamePath");
+            if (!OperatingSystem.IsWindows())
+            {
+                yield return InWinePrefix(ReadLauncherKey(config, "uiOptions", "linuxWinePrefix"));
+            }
+        }
+
+        private static IEnumerable<string> CommonCandidates()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                yield return InWinePrefix(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".wine"));
+                yield break;
+            }
+
+            yield return InProgramFiles(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86));
+            yield return InProgramFiles(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+        }
+
+        private static string InWinePrefix(string prefix)
+        {
+            return string.IsNullOrEmpty(prefix) ? null : InProgramFiles(Path.Combine(prefix, "drive_c", "Program Files (x86)"));
+        }
+
+        private static string InProgramFiles(string programFiles)
+        {
+            return Path.Combine(programFiles, "Electronic Arts", "Dark Age of Camelot");
+        }
+
+        private static string LauncherConfig(string launcher)
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), launcher, "config.json");
+        }
+
+        private static string ReadLauncherKey(string configPath, params string[] keys)
         {
             if (!File.Exists(configPath))
             {
@@ -64,18 +103,20 @@ namespace MapCreator.Classes
             {
                 using var stream = File.OpenRead(configPath);
                 using var document = JsonDocument.Parse(stream);
-                if (document.RootElement.ValueKind == JsonValueKind.Object
-                    && document.RootElement.TryGetProperty(key, out var value)
-                    && value.ValueKind == JsonValueKind.String)
+                var value = document.RootElement;
+                foreach (var key in keys)
                 {
-                    return value.GetString();
+                    if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(key, out value))
+                    {
+                        return null;
+                    }
                 }
+                return value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
+                return null;
             }
-
-            return null;
         }
     }
 }

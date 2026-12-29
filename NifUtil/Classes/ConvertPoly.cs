@@ -292,7 +292,7 @@ namespace NifUtil.Classes
         // Some dungeons (Darkness Falls, Veil Island) keep their dark map in the detail slot, named "_dm_..."
         private static BaseTexture AsDarkMap(BaseTexture detail)
         {
-            return detail != null && Path.GetFileName(detail.Name).StartsWith("_dm_", StringComparison.OrdinalIgnoreCase) ? detail : null;
+            return detail != null && DaocClient.ClientFiles.FileName(detail.Name).StartsWith("_dm_", StringComparison.OrdinalIgnoreCase) ? detail : null;
         }
 
         private TextureLayers ApplyTextureResolver(NiAVObject node, TextureLayers textures)

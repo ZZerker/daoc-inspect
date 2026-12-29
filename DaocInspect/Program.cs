@@ -32,7 +32,8 @@ namespace DaocInspect
                                                          files that differ between two installs
 
             Archive paths may be relative to the game folder (zones\zone244\dat244.mpk); patterns take * and ?.
-            Game folder: --game <folder>, --client eden|blackthorn, else MapCreator's gamePath setting.
+            Game folder: --game <folder>, --client eden|blackthorn, else the DAOC_GAME environment variable,
+            else MapCreator's gamePath setting, else the folder in the Eden or Blackthorn launcher config.
             --json prints JSON for every command. Exit codes: 0 ok, 1 nothing found or unreadable, 2 usage.
             """;
 

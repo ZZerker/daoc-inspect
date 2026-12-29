@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Hashing;
 using System.Linq;
 using System.Threading.Tasks;
+using DaocClient;
 
 namespace DaocInspect
 {
@@ -21,24 +22,19 @@ namespace DaocInspect
         {
             var gameA = Client.Resolve(options.Get("a", "eden"));
             var gameB = Client.Resolve(options.Get("b", "blackthorn"));
-            if (string.Equals(gameA, gameB, StringComparison.OrdinalIgnoreCase))
+            if (Client.PathComparer.Equals(gameA, gameB))
             {
                 throw new UsageException($"--a and --b are the same folder: {gameA}");
             }
             var folders = options.Get("under", DEFAULT_FOLDERS).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var withEntries = options.Has("entries");
 
-            var paths = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var game in new[] { gameA, gameB })
-            {
-                foreach (var folder in folders.Select(f => Path.Combine(game, f)).Where(Directory.Exists))
-                {
-                    paths.UnionWith(Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Select(f => Client.Relative(game, f)));
-                }
-            }
+            var filesA = FilesByPath(gameA, folders);
+            var filesB = FilesByPath(gameB, folders);
+            var paths = new SortedSet<string>(filesA.Keys.Concat(filesB.Keys), StringComparer.OrdinalIgnoreCase);
 
             var results = new ConcurrentBag<FileDiff>();
-            Parallel.ForEach(paths, path => results.Add(Compare(gameA, gameB, path, withEntries)));
+            Parallel.ForEach(paths, path => results.Add(Compare(filesA.GetValueOrDefault(path), filesB.GetValueOrDefault(path), path, withEntries)));
 
             var all = results.OrderBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
             var differences = all.Where(r => r.State != "same").ToList();
@@ -63,15 +59,26 @@ namespace DaocInspect
             return 0;
         }
 
-        private static FileDiff Compare(string gameA, string gameB, string path, bool withEntries)
+        private static Dictionary<string, FileInfo> FilesByPath(string game, string[] folders)
         {
-            var fileA = new FileInfo(Path.Combine(gameA, path));
-            var fileB = new FileInfo(Path.Combine(gameB, path));
-            if (!fileB.Exists)
+            var files = new Dictionary<string, FileInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var folder in folders.Select(f => ClientFiles.Resolve(game, f)).Where(Directory.Exists))
+            {
+                foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                {
+                    files.TryAdd(Client.Relative(game, file), new FileInfo(file));
+                }
+            }
+            return files;
+        }
+
+        private static FileDiff Compare(FileInfo fileA, FileInfo fileB, string path, bool withEntries)
+        {
+            if (fileB == null)
             {
                 return new FileDiff(path, "only_a", fileA.Length, null, null, null);
             }
-            if (!fileA.Exists)
+            if (fileA == null)
             {
                 return new FileDiff(path, "only_b", null, fileB.Length, null, null);
             }

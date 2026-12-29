@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DaocClient;
 using Mpk;
-using NifUtil;
 
 namespace DaocInspect
 {
@@ -27,7 +27,7 @@ namespace DaocInspect
 
         private static List<ZoneKeysCommand.Section> ReadZones(string game)
         {
-            var archive = Path.Combine(game, "zones", "zones.mpk");
+            var archive = ClientFiles.Resolve(game, Path.Combine("zones", "zones.mpk"));
             if (!File.Exists(archive))
             {
                 throw new FileNotFoundException($"{archive} not found");
@@ -111,7 +111,7 @@ namespace DaocInspect
         {
             var parent = ClientLayout.ZoneRoot(region == null ? null : key => Value(region, key));
             var relative = Path.Combine(parent, "zone" + idText);
-            return Directory.Exists(Path.Combine(game, relative)) ? relative : relative + " (missing)";
+            return Directory.Exists(ClientFiles.Resolve(game, relative)) ? relative : relative + " (missing)";
         }
 
         private static bool Matches(string find, ZoneRow row)

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
+using DaocClient;
 using Mpk;
 using Niflib;
 using NifUtil;
@@ -105,33 +106,33 @@ namespace DaocInspect
         /// </summary>
         private static (string Path, string Model, string ProxyOf, List<string> Copies) Locate(string target, string zoneId, Options options)
         {
-            if (File.Exists(target) || (!Path.IsPathRooted(target) && Path.GetExtension(target).ToLowerInvariant() is ".npk" or ".mpk" && File.Exists(Path.Combine(Client.Resolve(options), target))))
+            if (File.Exists(target) || (!Path.IsPathRooted(target) && Path.GetExtension(target).ToLowerInvariant() is ".npk" or ".mpk" && File.Exists(ClientFiles.Resolve(Client.Resolve(options), target))))
             {
                 var path = Client.ResolveFile(target, options);
                 return (path, Path.GetFileNameWithoutExtension(path), null, null);
             }
 
             var game = Client.Resolve(options);
-            var model = Path.GetFileNameWithoutExtension(target);
+            var model = Path.GetFileNameWithoutExtension(ClientFiles.FileName(target));
             string zoneDirectory = null;
             string proxyOf = null;
             if (zoneId != null)
             {
                 zoneDirectory = ClientLayout.FindZoneDirectory(game, zoneId) ?? throw new UsageException($"Zone {zoneId} not found in {game}");
-                var proxy = ReadProxy(Path.Combine(zoneDirectory, $"dat{zoneId}.mpk"), model);
+                var proxy = ReadProxy(ClientFiles.Resolve(zoneDirectory, $"dat{zoneId}.mpk"), model);
                 if (proxy != null)
                 {
                     proxyOf = model;
-                    model = Path.GetFileNameWithoutExtension(proxy);
+                    model = Path.GetFileNameWithoutExtension(ClientFiles.FileName(proxy));
                 }
             }
 
             var folders = ClientLayout.NifFolders(game, zoneDirectory);
-            var copies = folders.Select(folder => Path.Combine(folder, model + ".npk")).Where(File.Exists).ToList();
+            var copies = folders.Select(folder => ClientFiles.Resolve(game, Path.Combine(Client.Relative(game, folder), model + ".npk"))).Where(File.Exists).ToList();
             if (copies.Count == 0)
             {
                 // a loose animation under the game folder (anims\WLF_IDLE.kfa) has no .npk to find
-                var loose = Path.Combine(game, target);
+                var loose = ClientFiles.Resolve(game, target);
                 if (File.Exists(loose))
                 {
                     return (Path.GetFullPath(loose), model, null, null);
@@ -385,7 +386,7 @@ namespace DaocInspect
             foreach (var line in Encoding.Latin1.GetString(archive.ReadBytes("NIFPROXY.csv")).Split('\n'))
             {
                 var fields = line.Split(',').Select(f => f.Trim()).ToArray();
-                if (fields.Length >= 2 && fields[1].Length > 0 && Path.GetFileNameWithoutExtension(fields[0]).Equals(model, StringComparison.OrdinalIgnoreCase))
+                if (fields.Length >= 2 && fields[1].Length > 0 && Path.GetFileNameWithoutExtension(ClientFiles.FileName(fields[0])).Equals(model, StringComparison.OrdinalIgnoreCase))
                 {
                     return fields[1];
                 }

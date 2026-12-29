@@ -92,19 +92,6 @@ namespace NifUtil
         {
             switch (type)
             {
-                case ConvertType.WaveFrontObject:
-                    var wf = new ConvertWavefront(this.nifFile);
-                    if(this.IsNodeDrawable != null)
-                    {
-                        wf.IsNodeDrawable += delegate(NiAVObject node)
-                        {
-                            return this.IsNodeDrawable(node);
-                        };
-                    }
-
-                    wf.Start();
-                    wf.Write(targetFilename);
-                    break;
                 case ConvertType.PolyText:
                 case ConvertType.Poly:
                     var conv = new ConvertPoly(this.nifFile) { ResolveTexture = this.ResolveTexture, ResolveDarkMap = this.ResolveDarkMap, StoreTexture = this.StoreTexture };
@@ -297,9 +284,7 @@ namespace NifUtil
     public enum ConvertType
     {
         Poly,
-        PolyText,
-        WaveFrontObject,
-        Collada
+        PolyText
     }
 
 }

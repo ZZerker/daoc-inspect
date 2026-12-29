@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using MapCreator.Classes;
+using DaocClient;
 
 namespace DaocInspect
 {
@@ -13,12 +13,14 @@ namespace DaocInspect
     {
         private static readonly string SettingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapCreator", "settings.json");
 
+        public static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
         /// <summary>
-        /// --game (a folder, or eden / blackthorn), else --client, else the MapCreator setting, else the first launcher found
+        /// --game (a folder, or eden / blackthorn), else --client, else DAOC_GAME, else the MapCreator setting, else the first launcher found
         /// </summary>
         public static string Resolve(Options options)
         {
-            return Resolve(options.Get("game") ?? options.Get("client"));
+            return Resolve(options.Get("game") ?? options.Get("client") ?? Environment.GetEnvironmentVariable("DAOC_GAME"));
         }
 
         public static string Resolve(string folderOrClient)
@@ -27,7 +29,7 @@ namespace DaocInspect
             {
                 if (GameFolderLocator.IsGameFolder(folderOrClient))
                 {
-                    return Path.GetFullPath(folderOrClient).TrimEnd('\\');
+                    return Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderOrClient));
                 }
                 return GameFolderLocator.Find(folderOrClient)
                        ?? throw new UsageException($"\"{folderOrClient}\" is neither a game folder (with camelot.exe) nor eden or blackthorn with a launcher config");
@@ -36,7 +38,7 @@ namespace DaocInspect
             var configured = ReadSettingsGamePath();
             if (GameFolderLocator.IsGameFolder(configured))
             {
-                return Path.GetFullPath(configured).TrimEnd('\\');
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured));
             }
             return GameFolderLocator.Find() ?? throw new UsageException("No game folder found, pass --game <folder> or --client eden|blackthorn");
         }
@@ -52,7 +54,7 @@ namespace DaocInspect
             }
             if (!Path.IsPathRooted(path))
             {
-                var inGame = Path.Combine(Resolve(options), path);
+                var inGame = ClientFiles.Resolve(Resolve(options), path);
                 if (File.Exists(inGame))
                 {
                     return inGame;
@@ -63,7 +65,7 @@ namespace DaocInspect
 
         public static string Relative(string root, string path)
         {
-            return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path.Substring(root.Length).TrimStart('\\') : path;
+            return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path.Substring(root.Length).TrimStart('\\', '/') : path;
         }
 
         public static Regex Wildcard(string pattern)

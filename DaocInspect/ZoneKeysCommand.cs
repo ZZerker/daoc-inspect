@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using DaocClient;
 using Mpk;
-using NifUtil;
 
 namespace DaocInspect
 {
@@ -29,7 +29,7 @@ namespace DaocInspect
 
             var files = new List<FileKeys>();
 
-            var zonesArchive = Path.Combine(game, "zones", "zones.mpk");
+            var zonesArchive = ClientFiles.Resolve(game, Path.Combine("zones", "zones.mpk"));
             if (File.Exists(zonesArchive))
             {
                 var wanted = "zone" + zoneId;
@@ -40,7 +40,7 @@ namespace DaocInspect
             var zoneDirectory = ClientLayout.FindZoneDirectory(game, zoneId);
             if (zoneDirectory != null)
             {
-                var sectorArchive = Path.Combine(zoneDirectory, $"dat{zoneId}.mpk");
+                var sectorArchive = ClientFiles.Resolve(zoneDirectory, $"dat{zoneId}.mpk");
                 files.Add(new FileKeys(sectorArchive, "sector.dat", Parse(Read(sectorArchive, "sector.dat")).Select(s => Row(s, full)).ToList()));
             }
 

@@ -1,8 +1,8 @@
 using System.Collections.Generic;
-using NifUtil;
+using System.IO;
 using Xunit;
 
-namespace MapCreator.Tests
+namespace DaocClient.Tests
 {
     public sealed class ClientLayoutTests
     {
@@ -31,25 +31,25 @@ namespace MapCreator.Tests
         [Fact]
         public void FrontierRegionReadsFrontiers()
         {
-            Assert.Equal("frontiers\\zones", Root("frontiers"));
+            Assert.Equal(Path.Combine("frontiers", "zones"), Root("frontiers"));
         }
 
         [Fact]
         public void HousingWinsOverFrontiers()
         {
-            Assert.Equal("phousing\\zones", Root("frontiers", "phousing"));
+            Assert.Equal(Path.Combine("phousing", "zones"), Root("frontiers", "phousing"));
         }
 
         [Fact]
         public void FrontiersWinsOverTutorial()
         {
-            Assert.Equal("frontiers\\zones", Root("tutorial", "frontiers"));
+            Assert.Equal(Path.Combine("frontiers", "zones"), Root("tutorial", "frontiers"));
         }
 
         [Fact]
         public void TutorialRegionReadsTutorial()
         {
-            Assert.Equal("Tutorial\\zones", Root("tutorial"));
+            Assert.Equal(Path.Combine("Tutorial", "zones"), Root("tutorial"));
         }
     }
 }

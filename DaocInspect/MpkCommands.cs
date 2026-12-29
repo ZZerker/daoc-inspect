@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using DaocClient;
 using Mpk;
 
 namespace DaocInspect
@@ -100,7 +101,7 @@ namespace DaocInspect
             {
                 foreach (var entry in archive.Entries.Where(e => pattern.IsMatch(e.Name)))
                 {
-                    var target = Path.GetFullPath(Path.Combine(outDir, Path.GetFileName(entry.Name)));
+                    var target = Path.GetFullPath(Path.Combine(outDir, ClientFiles.FileName(entry.Name)));
                     File.WriteAllBytes(target, archive.ReadBytes(entry));
                     written.Add(target);
                 }
@@ -124,11 +125,11 @@ namespace DaocInspect
             var namePattern = Client.Wildcard(options.Get("name") ?? "*");
             var content = options.Get("content");
             var roots = (options.Get("under") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(sub => Path.Combine(game, sub)).DefaultIfEmpty(game).ToList();
+                .Select(sub => ClientFiles.Resolve(game, sub)).DefaultIfEmpty(game).ToList();
 
             var archives = roots.Where(Directory.Exists)
                 .SelectMany(root => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                .Where(IsArchive).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                .Where(IsArchive).Distinct(Client.PathComparer).ToList();
 
             var hits = new ConcurrentBag<FindHit>();
             var unreadable = new ConcurrentBag<string>();
@@ -184,8 +185,8 @@ namespace DaocInspect
             if (options.Get("a") != null || options.Get("b") != null)
             {
                 // One relative path, read from two clients
-                pathA = Path.Combine(Client.Resolve(options.Get("a", "eden")), first);
-                pathB = Path.Combine(Client.Resolve(options.Get("b", "blackthorn")), first);
+                pathA = ClientFiles.Resolve(Client.Resolve(options.Get("a", "eden")), first);
+                pathB = ClientFiles.Resolve(Client.Resolve(options.Get("b", "blackthorn")), first);
             }
             else
             {
