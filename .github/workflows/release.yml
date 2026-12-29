@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Test
+        run: dotnet test --solution DaocInspect.slnx -c Release
+
+      - name: Publish
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          dotnet publish DaocInspect -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:DebugType=none -p:Version="$version" -o publish/win-x64
+          # Without this a Linux system needs libicu installed
+          dotnet publish DaocInspect -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -p:DebugType=none -p:InvariantGlobalization=true -p:Version="$version" -o publish/linux-x64
+          cp LICENSE README.md publish/win-x64
+          cp LICENSE README.md publish/linux-x64
+
+      - name: Start the Linux build
+        run: publish/linux-x64/DaocInspect --help
+
+      - name: Package
+        run: |
+          (cd publish/win-x64 && zip -r ../../DaocInspect-win-x64.zip .)
+          tar -czf DaocInspect-linux-x64.tar.gz -C publish/linux-x64 .
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" DaocInspect-win-x64.zip DaocInspect-linux-x64.tar.gz --title "DaocInspect $GITHUB_REF_NAME" --generate-notes $prerelease
