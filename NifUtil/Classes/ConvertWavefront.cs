@@ -51,10 +51,8 @@ namespace NifUtil.Classes
 
         private void WalkNodes(NiAVObject node)
         {
-            // Ignore some node names
             if (!this.IsValidNode(node)) return;
 
-            // Render Children
             if (node is NiTriShape shape)
             {
                 this.Export.Add("");
@@ -96,25 +94,20 @@ namespace NifUtil.Classes
 
             var transformationMatrix = this.ComputeWorldMatrix(strips);
 
-            // The final text
             var export = new List<string>();
 
-            // Set Object name
             export.Add("g Strip " + strips.Name + Environment.NewLine);
 
-            // Verticles (v)
             if (geometry.HasVertices && geometry.NumVertices >= 3)
             {
                 export.Add(this.PrintVertices(geometry.Vertices, transformationMatrix));
             }
 
-            // Texture coordinates (vt)
             if (geometry.UVSets.Length > 0)
             {
                 export.Add(this.PrintUvSets(geometry.UVSets, 0));
             }
 
-            // Normals (vn)
             if (geometry.HasNormals)
             {
                 export.Add(this.PrintNormals(geometry.Normals, transformationMatrix));
@@ -162,12 +155,10 @@ namespace NifUtil.Classes
 
             var geometry = (NiTriShapeData)shape.Data.Object;
 
-            // The final text
             var export = new List<string>();
 
             var transformationMatrix = this.ComputeWorldMatrix(shape);
 
-            // Set Object name
             export.Add("g Shape " + shape.Name + Environment.NewLine);
 
             NiMaterialProperty material = null;
@@ -189,27 +180,21 @@ namespace NifUtil.Classes
                 export.Add(this.PrintMaterial(material, texture));
             }
 
-            // Verticles (v)
             if (geometry.HasVertices && geometry.NumVertices >= 3)
             {
                 export.Add(this.PrintVertices(geometry.Vertices, transformationMatrix));
             }
 
-            // Texture coordinates (vt)
             if (geometry.UVSets.Length > 0)
             {
                 export.Add(this.PrintUvSets(geometry.UVSets, (int)(texture?.BaseTexture?.UVSetIndex ?? 0)));
             }
 
-            // Normals (vn)
             if (geometry.HasNormals)
             {
                 export.Add(this.PrintNormals(geometry.Normals, transformationMatrix));
             }
 
-            // Parameter space vertices (vp)
-
-            // Face Definitions (f)
             export.Add(this.PrintTriangles(geometry.Triangles, (geometry.UVSets.Length > 0)));
 
             return string.Join(Environment.NewLine, export);
@@ -228,7 +213,6 @@ namespace NifUtil.Classes
             this.mtlExport.Add(string.Format(CultureInfo.InvariantCulture, "Kd {0} {1} {2}", material.DiffuseColor.Red, material.DiffuseColor.Green, material.DiffuseColor.Blue));            
             this.mtlExport.Add(string.Format(CultureInfo.InvariantCulture, "Ks {0} {1} {2}", material.SpecularColor.Red, material.SpecularColor.Green, material.SpecularColor.Blue));            
             this.mtlExport.Add(string.Format(CultureInfo.InvariantCulture, "d {0}", material.Alpha));
-            //mtlExport.Add(string.Format("Tr {0}", material.Alpha));
 
             this.PrintTexture(texture);
 
@@ -248,7 +232,6 @@ namespace NifUtil.Classes
             this.mtlExport.Add("# original file " + fileName);
             this.mtlExport.Add(string.Format("map_Ka {0}.tga", Path.GetFileNameWithoutExtension(fileName), offset));
             this.mtlExport.Add(string.Format("map_Kd {0}.tga", Path.GetFileNameWithoutExtension(fileName), offset));
-            //mtlExport.Add(string.Format("map_Ks {0}.tga", Path.GetFileNameWithoutExtension(fileName), offset));
             this.textures.Add(fileName);
 
             if (texture.BumpMapTexture != null)
@@ -315,13 +298,6 @@ namespace NifUtil.Classes
             }
             this.triangleCounter = max + 1;
 
-            /*
-            foreach (Triangle face in triangles)
-            {
-                export += string.Format(format, face.X, face.Y, face.Z) + Environment.NewLine;
-            }
-             * */
-
             return export;
         }
 
@@ -350,7 +326,6 @@ namespace NifUtil.Classes
                 writer.WriteLine(string.Join(Environment.NewLine, this.Export));
             }
 
-            // Load textues
             if (this.textures.Count > 0)
             {
                 var textureLocations = new List<string>()

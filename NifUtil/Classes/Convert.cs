@@ -28,28 +28,16 @@ namespace NifUtil.Classes
 
     internal class Convert
     {
-        /// <summary>
-        /// The NIF File
-        /// </summary>
         private NiFile file;
 
-        /// <summary>
-        /// The Nif File
-        /// </summary>
         internal NiFile File
         {
             get => this.file;
             set => this.file = value;
         }
 
-        /// <summary>
-        /// The exported text
-        /// </summary>
         private List<string> export = new List<string>();
 
-        /// <summary>
-        /// The exported text
-        /// </summary>
         internal List<string> Export
         {
             get => this.export;
@@ -73,7 +61,6 @@ namespace NifUtil.Classes
                 return false;
             }
 
-            // Additional Callback
             return this.IsNodeDrawable == null||this.IsNodeDrawable(node);
         }
 
